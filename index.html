@@ -1,0 +1,1699 @@
+<!DOCTYPE html>
+<html lang="ja" class="h-full bg-slate-900">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>わたしたちのまちの施設大ずかん</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    screens: { 'xs': '400px' },
+                    fontFamily: { sans: ['"M PLUS Rounded 1c"', 'sans-serif'] },
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            user-select: none;
+            background-color: #0f172a;
+            color: #ffffff;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        ruby { ruby-align: center; }
+        rt {
+            font-size: 0.62em;
+            font-weight: 800;
+            color: #fde047;
+            user-select: none;
+            line-height: 1.1;
+        }
+
+        .kids-card {
+            background: rgba(30, 41, 59, 0.88);
+            backdrop-filter: blur(12px);
+            border: 3px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+        }
+
+        .btn-pop {
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3);
+        }
+        .btn-pop:hover { transform: translateY(-2px); box-shadow: 0 7px 0 rgba(0, 0, 0, 0.3); }
+        .btn-pop:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
+
+        @keyframes car-drive-right {
+            0% { transform: translateX(-10%); }
+            100% { transform: translateX(110%); }
+        }
+        .animate-car { animation: car-drive-right 16s linear infinite; }
+
+        /* ===== 地図：ブロック（正方形）と道（格子状） ===== */
+        .town {
+            --road: 14px; --cols: 3;
+            display: grid;
+            grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+            gap: var(--road);
+            padding: 0 var(--road) var(--road);
+            overflow: hidden;
+            background: #b4bcc8;               /* 道：うすい灰色 */
+            border-radius: 18px;
+            box-shadow: inset 0 0 0 3px #9aa3b1;
+        }
+        @media (min-width: 768px) { .town { --road: 20px; } }
+        /* いちばん上の大通り（車が走る）：画面の端から端まで。右はしに出た車は、左はしから出てくる */
+        .town-street {
+            grid-column: 1 / -1; position: relative; height: 34px; overflow: hidden;
+            margin: 0 calc(-1 * var(--road)) calc(-1 * var(--road));
+            background-image: linear-gradient(to right, #ffffff 55%, transparent 55%);
+            background-size: 28px 4px; background-repeat: repeat-x; background-position: 0 50%;
+        }
+        @media (min-width: 768px) { .town-street { height: 46px; } }
+        .street-track { display: flex; width: 200%; height: 100%; animation: street-scroll 24s linear infinite; }
+        /* 左側通行：右へ進む車は、点線より上（進行方向の左側）の車線を走る */
+        .street-half { width: 50%; height: 50%; display: flex; justify-content: space-around; align-items: center; }
+        .street-car { display: inline-block; transform: scaleX(-1); font-size: 14px; line-height: 1; }
+        @media (min-width: 768px) { .street-car { font-size: 20px; } }
+        @keyframes street-scroll {
+            from { transform: translateX(-50%); }
+            to { transform: translateX(0); }
+        }
+
+        /* 1ブロック＝正方形。まわりの道の真ん中に白い点線を引く */
+        .blk {
+            position: relative; aspect-ratio: 1 / 1; border-radius: 12px;
+            background: #c9ead2; box-shadow: inset 0 0 0 3px #eef2f0;
+        }
+        .blk::after {
+            content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: var(--road); pointer-events: none;
+            background: repeating-linear-gradient(to bottom, #ffffff 0 9px, transparent 9px 18px) center / 4px 100% no-repeat;
+        }
+        .blk::before {
+            content: ''; position: absolute; left: 0; right: 0; top: 100%; height: var(--road); pointer-events: none;
+            background: repeating-linear-gradient(to right, #ffffff 0 9px, transparent 9px 18px) center / 100% 4px no-repeat;
+        }
+        .blk.lastcol::after { display: none; }
+        .blk.lastrow::before { display: none; }
+        .town { position: relative; }
+
+        /* ---- 横断歩道（白いしま）と信号・標識。交差点のまわりに置く ---- */
+        .xwalk { position: absolute; z-index: 2; pointer-events: none; }
+        .xwalk-v {   /* たての道をわたる横断歩道 */
+            left: 100%; width: var(--road); top: calc(100% - var(--road) * 0.75); height: calc(var(--road) * 0.75);
+            background: repeating-linear-gradient(to right, #ffffff 0 3px, #b4bcc8 3px 7px);
+        }
+        .xwalk-h {   /* よこの道をわたる横断歩道 */
+            top: 100%; height: var(--road); left: calc(100% - var(--road) * 0.75); width: calc(var(--road) * 0.75);
+            background: repeating-linear-gradient(to bottom, #ffffff 0 3px, #b4bcc8 3px 7px);
+        }
+        .signal {
+            position: absolute; z-index: 3; pointer-events: none;
+            left: calc(100% + var(--road) / 2); top: calc(100% + var(--road) / 2); transform: translate(-50%, -50%);
+        }
+        .signal {
+            width: 11px; height: 26px; border-radius: 6px; background: #1f2937; box-shadow: 0 0 0 1.5px #e5e7eb;
+            display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
+        }
+        .signal.h { width: 26px; height: 11px; flex-direction: row; }   /* 横向きの信号（青が左、赤が右） */
+        .signal i { display: block; width: 6px; height: 6px; border-radius: 50%; background: #374151; animation-duration: 14s; animation-iteration-count: infinite; animation-delay: var(--sd, 0s); }
+        .signal .sr { animation-name: sig-red; }
+        .signal .sy { animation-name: sig-yellow; }
+        .signal .sg { animation-name: sig-green; }
+        @keyframes sig-green  { 0%, 44% { background: #22c55e; box-shadow: 0 0 4px #22c55e; } 45%, 100% { background: #374151; box-shadow: none; } }
+        @keyframes sig-yellow { 0%, 44% { background: #374151; box-shadow: none; } 45%, 54% { background: #fbbf24; box-shadow: 0 0 4px #fbbf24; } 55%, 100% { background: #374151; box-shadow: none; } }
+        @keyframes sig-red    { 0%, 54% { background: #374151; box-shadow: none; } 55%, 100% { background: #ef4444; box-shadow: 0 0 4px #ef4444; } }
+        @media (min-width: 768px) {
+            .signal { width: 14px; height: 32px; }
+            .signal i { width: 8px; height: 8px; }
+            .signal.h { width: 32px; height: 14px; }
+        }
+
+        /* ---- あいたブロックの小さな風景 ---- */
+        .scene { position: absolute; inset: 0; overflow: hidden; border-radius: 12px; }
+        .scene .e { position: absolute; line-height: 1; font-size: 26px; }
+        @media (min-width: 768px) { .scene .e { font-size: 40px; } }
+        .scene-pond { background: #c9ead2; }
+        .scene-pond .pond { position: absolute; left: 16%; top: 30%; width: 68%; height: 42%; border-radius: 50%; background: #7dd3fc; box-shadow: inset 0 0 0 3px #bae6fd; }
+        .scene-field { background: repeating-linear-gradient(to bottom, #d9b98f 0 11px, #a8cf8c 11px 22px); }
+        .scene-street { background: #c9ead2; }
+
+        /* ---- お店のロゴのタイル（スーパー・コンビニなど） ---- */
+        .shop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        @media (min-width: 640px) { .shop-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        .shop-tile { background: #ffffff; border-radius: 14px; padding: 8px 6px 7px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        .shop-logo { width: 100%; height: 56px; display: flex; align-items: center; justify-content: center; }
+        @media (min-width: 768px) { .shop-logo { height: 76px; } }
+        .shop-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .shop-name { color: #0f172a; font-weight: 900; font-size: 13px; line-height: 1.2; text-align: center; }
+        @media (min-width: 768px) { .shop-name { font-size: 15px; } }
+        .shop-name rt { color: #b45309; }
+        /* ロゴの画像がまだ無いお店は、名前だけのタイルにする */
+        .shop-tile.nologo .shop-logo { display: none; }
+        .shop-tile.nologo .shop-name { font-size: 16px; padding: 22px 4px; }
+
+        /* ---- 見た施設のしるし（チェックマーク） ---- */
+        .visited-badge {
+            display: none; position: absolute; top: -5px; right: -5px; z-index: 5;
+            width: 26px; height: 26px; border-radius: 50%;
+            background: #34d399; color: #064e3b; font-weight: 900; font-size: 16px; line-height: 1;
+            align-items: center; justify-content: center; box-shadow: 0 0 0 3px #ffffff;
+        }
+        .visited-badge.in-list { top: 6px; right: 6px; }
+        .is-visited > .visited-badge { display: flex; }
+
+        @media (max-width: 519px) {
+            .blk .blk-title { font-size: 11px; line-height: 1.15; letter-spacing: -0.04em; }
+            .blk .blk-icon { font-size: 26px; margin-bottom: 1px; }
+            .blk .blk-icon svg { width: 30px; height: 30px; }
+        }
+
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+        .active-nav { text-shadow: 0 0 10px currentColor; transform: translateY(-2px); }
+
+        @media print {
+            body * { visibility: hidden; }
+            #printable-worksheet, #printable-worksheet * { visibility: visible; }
+            #printable-worksheet {
+                display: block !important;
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                color: black !important;
+            }
+            .worksheet-container {
+                border: 3px solid #000 !important;
+                box-shadow: none !important;
+                color: black !important;
+                background: white !important;
+                page-break-inside: avoid;
+            }
+            rt { color: #333 !important; }
+        }
+
+        /* タイトルの「施設」：濃い青の文字に白のふちどり（ルビも同じ） */
+        .title-shisetsu {
+            color: #1e40af;
+            text-shadow:
+                3px 0px 0 #ffffff,
+                2.77px 1.15px 0 #ffffff,
+                2.12px 2.12px 0 #ffffff,
+                1.15px 2.77px 0 #ffffff,
+                0px 3px 0 #ffffff,
+                -1.15px 2.77px 0 #ffffff,
+                -2.12px 2.12px 0 #ffffff,
+                -2.77px 1.15px 0 #ffffff,
+                -3px 0px 0 #ffffff,
+                -2.77px -1.15px 0 #ffffff,
+                -2.12px -2.12px 0 #ffffff,
+                -1.15px -2.77px 0 #ffffff,
+                -0px -3px 0 #ffffff,
+                1.15px -2.77px 0 #ffffff,
+                2.12px -2.12px 0 #ffffff,
+                2.77px -1.15px 0 #ffffff,
+                2px 0px 0 #ffffff,
+                1.85px 0.77px 0 #ffffff,
+                1.41px 1.41px 0 #ffffff,
+                0.77px 1.85px 0 #ffffff,
+                0px 2px 0 #ffffff,
+                -0.77px 1.85px 0 #ffffff,
+                -1.41px 1.41px 0 #ffffff,
+                -1.85px 0.77px 0 #ffffff,
+                -2px 0px 0 #ffffff,
+                -1.85px -0.77px 0 #ffffff,
+                -1.41px -1.41px 0 #ffffff,
+                -0.77px -1.85px 0 #ffffff,
+                -0px -2px 0 #ffffff,
+                0.77px -1.85px 0 #ffffff,
+                1.41px -1.41px 0 #ffffff,
+                1.85px -0.77px 0 #ffffff;
+        }
+        .title-shisetsu rt {
+            color: #1e40af;
+            text-shadow:
+                2px 0px 0 #ffffff,
+                1.73px 1px 0 #ffffff,
+                1px 1.73px 0 #ffffff,
+                0px 2px 0 #ffffff,
+                -1px 1.73px 0 #ffffff,
+                -1.73px 1px 0 #ffffff,
+                -2px 0px 0 #ffffff,
+                -1.73px -1px 0 #ffffff,
+                -1px -1.73px 0 #ffffff,
+                -0px -2px 0 #ffffff,
+                1px -1.73px 0 #ffffff,
+                1.73px -1px 0 #ffffff,
+                1px 0px 0 #ffffff,
+                0.87px 0.5px 0 #ffffff,
+                0.5px 0.87px 0 #ffffff,
+                0px 1px 0 #ffffff,
+                -0.5px 0.87px 0 #ffffff,
+                -0.87px 0.5px 0 #ffffff,
+                -1px 0px 0 #ffffff,
+                -0.87px -0.5px 0 #ffffff,
+                -0.5px -0.87px 0 #ffffff,
+                -0px -1px 0 #ffffff,
+                0.5px -0.87px 0 #ffffff,
+                0.87px -0.5px 0 #ffffff;
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 4px; }
+    </style>
+</head>
+<body class="h-full w-full flex flex-col overflow-x-hidden">
+
+    <header class="no-print sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/80 px-2 py-2 md:px-6 md:py-3 shadow-md">
+        <div class="max-w-7xl mx-auto flex flex-col gap-2 md:gap-3">
+            <div class="flex items-center space-x-2 md:space-x-3 w-full">
+                <div class="w-9 h-9 xs:w-10 xs:h-10 md:w-12 md:h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center text-xl md:text-2xl font-black shadow-lg flex-shrink-0">
+                    <i class="fa-solid fa-city"></i>
+                </div>
+                <div>
+                    <h1 class="text-base xs:text-lg md:text-xl font-black text-amber-300 tracking-wide flex items-center gap-1.5 leading-tight">
+                        わたしたちのまちの<span class="title-shisetsu text-2xl md:text-3xl font-black"><ruby>施設<rt>しせつ</rt></ruby></span>
+                        <span class="hidden xs:inline">大ずかん</span>
+                    </h1>
+                    <p class="text-[13px] xs:text-[13px] md:text-sm text-slate-300 font-bold line-clamp-1 xs:line-clamp-none">
+                        <ruby>警察署<rt>けいさつしょ</rt></ruby>・<ruby>消防署<rt>しょうぼうしょ</rt></ruby>などの <ruby>役割<rt>やくわり</rt></ruby>を たのしく 調べよう！
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-2 w-full overflow-x-auto scrollbar-hide pb-0.5">
+                <button id="sound-btn" onclick="toggleSound()" class="kids-card px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl md:rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-sm md:text-base btn-pop flex items-center gap-1.5 flex-shrink-0" title="おと">
+                    <i id="sound-icon" class="fa-solid fa-volume-high text-base"></i>
+                    <span class="inline"><ruby>音<rt>おと</rt></ruby></span>
+                </button>
+
+                <div class="hidden md:flex items-center space-x-2 flex-shrink-0">
+                    <button onclick="switchView('map')" id="nav-map-btn-desktop" class="kids-card px-3 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm md:text-base btn-pop flex items-center gap-1.5">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                        <span><ruby>地図<rt>ちず</rt></ruby>マップ</span>
+                    </button>
+                    <button onclick="switchView('list')" id="nav-list-btn-desktop" class="kids-card px-3 py-2 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700 font-black text-sm md:text-base btn-pop flex items-center gap-1.5">
+                        <i class="fa-solid fa-table-cells"></i>
+                        <span>いちらん</span>
+                    </button>
+                    <button onclick="openReportModal()" class="kids-card px-3.5 py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black text-sm md:text-base btn-pop flex items-center gap-1.5 border-emerald-300">
+                        <i class="fa-solid fa-file-pen text-amber-200"></i>
+                        <span><ruby>調<rt>しら</rt></ruby>べ<ruby>学習<rt>がくしゅう</rt></ruby>シート</span>
+                    </button>
+                    <button onclick="openQuizModal()" class="kids-card px-3.5 py-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-500 text-white font-black text-sm md:text-base btn-pop flex items-center gap-1.5 border-pink-300">
+                        <i class="fa-solid fa-star text-yellow-300"></i>
+                        <span>はかせクイズ</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="no-print flex-grow max-w-7xl w-full mx-auto p-2 sm:p-3 md:p-6 pb-20 md:pb-6 relative">
+        <section id="view-map" class="w-full space-y-3 md:space-y-4">
+            <div class="flex items-center justify-between gap-3 p-2.5 md:p-3 bg-slate-800/80 rounded-xl md:rounded-2xl border border-slate-700">
+                <div class="flex items-center gap-2 text-sm md:text-base font-black text-emerald-300">
+                    <span class="w-7 h-7 md:w-8 md:h-8 rounded-full bg-emerald-400 text-emerald-950 flex items-center justify-center font-black flex-shrink-0">✓</span>
+                    <span id="visited-text"></span>
+                </div>
+                <button onclick="resetVisited()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-sm font-black btn-pop flex-shrink-0">さいしょから</button>
+            </div>
+            <div class="relative w-full rounded-2xl md:rounded-3xl overflow-hidden border-2 md:border-4 border-slate-700 bg-emerald-900/60 shadow-2xl p-2 md:p-4">
+                <div id="map-buildings-container" class="town">
+                    <!-- Dynamically populated -->
+                </div>
+            </div>
+            <div class="p-2.5 md:p-3 bg-slate-800/80 rounded-xl md:rounded-2xl border border-slate-700 text-center text-sm md:text-base font-extrabold text-amber-300 shadow-sm">
+                <i class="fa-solid fa-hand-pointer text-amber-400 mr-1.5 animate-bounce"></i>
+                <ruby>建物<rt>たてもの</rt></ruby>を タップすると、くわしい <ruby>役割<rt>やくわり</rt></ruby>や <ruby>調<rt>しら</rt></ruby>べ<ruby>学習<rt>がくしゅう</rt></ruby>カードが 見られるよ！
+            </div>
+        </section>
+
+        <section id="view-list" class="w-full space-y-4 hidden">
+            <div class="kids-card p-4 rounded-2xl md:rounded-3xl border-sky-400/30 space-y-2">
+                <h2 class="text-lg md:text-lg font-black text-amber-300 flex items-center gap-2">
+                    <i class="fa-solid fa-list-check"></i>
+                    <ruby>施設<rt>しせつ</rt></ruby>の いちらん（ぜんぶで 26こ）
+                </h2>
+                <p class="text-[14px] md:text-base text-slate-200 font-bold">
+                    カードを えらんで、<ruby>警察署<rt>けいさつしょ</rt></ruby>や <ruby>区役所<rt>くやくしょ</rt></ruby>などの ひみつを しらべよう！
+                </p>
+            </div>
+            <div id="facility-grid-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                <!-- Dynamically populated via JS -->
+            </div>
+        </section>
+    </main>
+
+    <nav class="md:hidden no-print fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-xl border-t border-slate-700/80 flex items-center justify-around px-1 pt-2 pb-safe shadow-[0_-10px_20px_rgba(0,0,0,0.3)]">
+        <button onclick="switchView('map')" id="nav-map-btn-mobile" class="mobile-nav-btn active-nav flex flex-col items-center gap-1 p-2 w-1/4 text-amber-400 transition-colors">
+            <i class="fa-solid fa-map-location-dot text-xl"></i>
+            <span class="text-[13px] font-black">マップ</span>
+        </button>
+        <button onclick="switchView('list')" id="nav-list-btn-mobile" class="mobile-nav-btn flex flex-col items-center gap-1 p-2 w-1/4 text-slate-400 hover:text-slate-200 transition-colors">
+            <i class="fa-solid fa-table-cells text-xl"></i>
+            <span class="text-[13px] font-black">いちらん</span>
+        </button>
+        <button onclick="openReportModal()" class="flex flex-col items-center gap-1 p-2 w-1/4 text-emerald-400 hover:text-emerald-300 transition-colors">
+            <i class="fa-solid fa-file-pen text-xl"></i>
+            <span class="text-[13px] font-black">まとめ</span>
+        </button>
+        <button onclick="openQuizModal()" class="flex flex-col items-center gap-1 p-2 w-1/4 text-pink-400 hover:text-pink-300 transition-colors">
+            <i class="fa-solid fa-star text-xl"></i>
+            <span class="text-[13px] font-black">クイズ</span>
+        </button>
+    </nav>
+
+    <div id="detail-modal" class="no-print fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-md hidden transition-all duration-300">
+        <div class="kids-card w-full max-w-2xl max-h-[90vh] md:max-h-[85vh] rounded-2xl md:rounded-3xl p-3 sm:p-4 md:p-6 border-amber-400/60 shadow-2xl flex flex-col justify-between relative bg-slate-900 overflow-hidden">
+            
+            <button onclick="closeDetailModal()" class="absolute top-2 right-2 md:top-3 md:right-3 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 w-9 h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center text-lg md:text-xl transition z-10 btn-pop">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div id="modal-scroll" class="overflow-y-auto pr-1 space-y-3 md:space-y-4 flex-grow scrollbar-hide md:scrollbar-default pb-4">
+                
+                <div class="flex items-start space-x-3 pr-8">
+                    <div id="modal-icon-bg" class="w-12 h-12 md:w-16 md:h-16 rounded-2xl flex items-center justify-center text-2xl md:text-4xl shadow-lg border-2 border-white/30 flex-shrink-0">
+                        <span id="modal-icon">🚓</span>
+                    </div>
+                    <div>
+                        <span id="modal-category" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[13px] md:text-sm inline-block mb-1 shadow">
+                            🛡️ 安全を まもる
+                        </span>
+                        <h2 id="modal-title" class="text-lg md:text-2xl font-black text-white leading-tight">
+                        </h2>
+                        <p id="modal-subtitle" class="text-[14px] md:text-base font-black text-amber-300 mt-0.5">
+                        </p>
+                    </div>
+                </div>
+
+                <div class="p-2.5 md:p-3 rounded-2xl bg-sky-950/80 border border-sky-400/40 flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-1.5 md:space-x-2 text-[14px] md:text-base font-extrabold text-sky-200">
+                        <i class="fa-solid fa-bullhorn text-amber-300 text-lg md:text-lg"></i>
+                        <span><ruby>声<rt>こえ</rt></ruby>で きいてみよう！</span>
+                    </div>
+                    <button id="modal-speech-btn" onclick="speakCurrentFacility()" class="px-3 md:px-4 py-1.5 md:py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-black text-sm md:text-base btn-pop flex items-center gap-1.5 shadow flex-shrink-0">
+                        <i class="fa-solid fa-volume-high"></i>
+                        <span>きく</span>
+                    </button>
+                </div>
+
+                <!-- 施設画像エリア -->
+                <div id="modal-image-container" class="w-full rounded-xl md:rounded-2xl overflow-hidden shadow-lg border-2 border-slate-700/50 hidden">
+                    <img id="modal-image" src="" alt="施設の写真" class="w-full h-auto object-cover max-h-[200px] md:max-h-[300px]">
+                </div>
+
+                <div id="modal-map-symbol-box" class="p-2.5 md:p-3 rounded-2xl bg-amber-950/80 border border-amber-400/50 flex items-center justify-between gap-3 hidden">
+                    <div class="flex items-center space-x-3">
+                        <div id="modal-map-symbol-icon" class="w-12 h-12 md:w-14 md:h-14 bg-white rounded-xl flex items-center justify-center text-slate-900 p-1 md:p-1.5 flex-shrink-0 shadow-inner overflow-hidden">
+                        </div>
+                        <div>
+                            <h3 class="text-sm md:text-base font-black text-amber-300">ちずきごう</h3>
+                            <p class="text-[13px] md:text-sm text-amber-100 font-bold mt-0.5">地図では このマークで かかれるよ！</p>
+                        </div>
+                    </div>
+                    <i class="fa-solid fa-map text-amber-400/30 text-3xl md:text-4xl mr-2 hidden md:block"></i>
+                </div>
+
+                <div id="modal-map-symbols-box" class="hidden p-2.5 md:p-3 rounded-2xl bg-amber-950/80 border border-amber-400/50 space-y-2">
+                    <div>
+                        <h3 class="text-sm md:text-base font-black text-amber-300">ちずきごう</h3>
+                        <p class="text-[13px] md:text-sm text-amber-100 font-bold mt-0.5">地図では このマークで かかれるよ！</p>
+                    </div>
+                    <div id="modal-map-symbols-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+
+                <div class="p-3 md:p-3.5 rounded-2xl bg-slate-800/90 border border-slate-700 space-y-1">
+                    <h3 class="text-sm md:text-base font-black text-amber-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-building text-amber-400"></i>
+                        どんな ところ？
+                    </h3>
+                    <p id="modal-desc" class="text-[14px] md:text-base text-slate-100 font-bold leading-relaxed">
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 md:gap-3">
+                    <div class="p-3 rounded-2xl bg-slate-800/90 border border-slate-700 space-y-1">
+                        <h3 class="text-sm font-black text-emerald-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-user-shield"></i>
+                            はたらいている 人
+                        </h3>
+                        <p id="modal-workers" class="text-[14px] md:text-base text-slate-100 font-bold">
+                        </p>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-slate-800/90 border border-slate-700 space-y-1">
+                        <h3 class="text-sm font-black text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-truck-monster"></i>
+                            つかう のりもの・道具
+                        </h3>
+                        <p id="modal-tools" class="text-[14px] md:text-base text-slate-100 font-bold">
+                        </p>
+                    </div>
+                </div>
+
+                <div id="modal-phone-box" class="p-2.5 md:p-3 rounded-2xl bg-rose-950/80 border border-rose-400/50 flex flex-wrap items-center justify-between gap-2 hidden">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-xl md:text-2xl">📞</span>
+                        <div>
+                            <span class="text-[13px] md:text-[13px] text-rose-200 font-black uppercase">たすけを よぶ でんわ</span>
+                            <div id="modal-phone-number" class="text-base md:text-lg font-black text-amber-300"></div>
+                        </div>
+                    </div>
+                    <span id="modal-phone-note" class="text-[13px] md:text-sm font-extrabold text-rose-200 bg-rose-900 px-2 py-1 rounded-lg md:rounded-xl whitespace-nowrap"></span>
+                </div>
+
+                <div id="modal-examples-box" class="hidden p-3 md:p-3.5 rounded-2xl bg-sky-950/70 border border-sky-400/40 space-y-2">
+                    <h3 class="text-sm md:text-base font-black text-sky-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-location-dot text-sky-300"></i>
+                        <ruby>横浜市<rt>よこはまし</rt></ruby>の <ruby>地域<rt>ちいき</rt></ruby><ruby>活動<rt>かつどう</rt></ruby>ホームの れい
+                    </h3>
+                    <div id="modal-examples"></div>
+                </div>
+
+                <div id="modal-shops-box" class="hidden p-3 md:p-3.5 rounded-2xl bg-sky-950/70 border border-sky-400/40 space-y-2">
+                    <div>
+                        <h3 class="text-sm md:text-base font-black text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-store text-sky-300"></i>
+                            <span id="modal-shops-title"><ruby>横浜市<rt>よこはまし</rt></ruby><ruby>南部<rt>なんぶ</rt></ruby>の おもな お<ruby>店<rt>みせ</rt></ruby></span>
+                        </h3>
+                        <p class="text-[14px] md:text-sm text-slate-200 font-bold mt-0.5">ちかくの まちで よく <ruby>見<rt>み</rt></ruby>る お<ruby>店<rt>みせ</rt></ruby>だよ！</p>
+                    </div>
+                    <div id="modal-shops-list" class="shop-grid"></div>
+                </div>
+
+                <div class="p-3 md:p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-400/40 space-y-1">
+                    <h3 class="text-sm font-black text-amber-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-lightbulb text-yellow-300"></i>
+                        ひみつ・まめちしき！
+                    </h3>
+                    <p id="modal-trivia" class="text-[14px] md:text-base text-slate-100 font-bold leading-relaxed">
+                    </p>
+                </div>
+
+            </div>
+
+            <div class="pt-3 border-t border-slate-700 flex items-center justify-between gap-2 mt-2">
+                <button onclick="addFacilityToReport()" class="w-full py-2.5 md:py-3 px-3 rounded-xl md:rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black text-sm md:text-base btn-pop flex items-center justify-center gap-1.5 shadow">
+                    <i class="fa-solid fa-file-pen text-amber-300"></i>
+                    <span>「まとめシート」を つくる！</span>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <div id="report-modal" class="no-print fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-md hidden transition-all">
+        <div class="kids-card w-full max-w-3xl max-h-[92vh] rounded-2xl md:rounded-3xl p-3 sm:p-4 md:p-6 border-emerald-400/60 shadow-2xl flex flex-col justify-between relative bg-slate-900 overflow-hidden">
+            
+            <button onclick="closeReportModal()" class="absolute top-2 right-2 md:top-3 md:right-3 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 w-9 h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center text-lg md:text-xl transition z-10 btn-pop">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="overflow-y-auto pr-1 space-y-3 md:space-y-4 flex-grow scrollbar-hide md:scrollbar-default pb-4">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-gradient-to-tr from-emerald-400 to-teal-500 text-slate-950 flex items-center justify-center text-xl md:text-2xl font-black shadow flex-shrink-0">
+                        <i class="fa-solid fa-file-pen"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base md:text-xl font-black text-amber-300">
+                            まとめシートを つくろう！
+                        </h2>
+                        <p class="text-[13px] md:text-sm text-slate-300 font-bold">
+                            わかったことを まとめて いんさつできるよ！
+                        </p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 bg-slate-800/80 p-2.5 md:p-3 rounded-2xl border border-slate-700">
+                    <div class="space-y-1.5">
+                        <label class="block text-[14px] md:text-sm font-black text-amber-300">
+                            ① 学部・学年・組・なまえ
+                        </label>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <div class="flex gap-2 w-full sm:w-auto">
+                                <select id="report-school-dept" onchange="updateGradeOptions()" class="w-1/3 sm:w-auto bg-slate-900 border-2 border-slate-600 focus:border-emerald-400 rounded-xl p-2 text-sm md:text-base text-white font-bold outline-none cursor-pointer">
+                                    <option value="">学部 ▼</option>
+                                    <option value="小学部">小学部</option>
+                                    <option value="中学部">中学部</option>
+                                    <option value="高等部">高等部</option>
+                                </select>
+                                <select id="report-school-grade" class="w-1/3 sm:w-auto bg-slate-900 border-2 border-slate-600 focus:border-emerald-400 rounded-xl p-2 text-sm md:text-base text-white font-bold outline-none cursor-pointer">
+                                    <option value="">学年 ▼</option>
+                                </select>
+                                <select id="report-school-class" class="w-1/3 sm:w-auto bg-slate-900 border-2 border-slate-600 focus:border-emerald-400 rounded-xl p-2 text-sm md:text-base text-white font-bold outline-none cursor-pointer">
+                                    <option value="">組 ▼</option>
+                                    <option value="1組">1組</option>
+                                    <option value="2組">2組</option>
+                                    <option value="3組">3組</option>
+                                    <option value="4組">4組</option>
+                                    <option value="5組">5組</option>
+                                </select>
+                            </div>
+                            <input type="text" id="report-student-name" placeholder="なまえ（例：さとう たろう）" class="w-full sm:flex-grow bg-slate-900 border-2 border-slate-600 focus:border-emerald-400 rounded-xl p-2 text-sm md:text-base text-white font-bold outline-none">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[14px] md:text-sm font-black text-amber-300 mb-1">
+                            ② くわしく 調べたい 施設（しせつ）
+                        </label>
+                        <select id="report-facility-select" class="w-full bg-slate-900 border-2 border-slate-600 focus:border-emerald-400 rounded-xl p-2 text-sm md:text-base text-white font-bold outline-none cursor-pointer">
+                        </select>
+                    </div>
+                </div>
+
+                <div class="space-y-3 md:space-y-4 bg-slate-800/60 p-2.5 md:p-3.5 rounded-2xl border border-slate-700">
+                    <h3 class="text-sm md:text-base font-black text-emerald-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-circle-check"></i>
+                        ③ <ruby>施設<rt>しせつ</rt></ruby>について わかったことを かこう！
+                    </h3>
+                    <div class="space-y-1">
+                        <label class="block text-[13px] md:text-sm font-black text-slate-200">
+                            【どんな ところ？】
+                        </label>
+                        <div class="flex gap-1.5">
+                            <input type="text" id="report-point1" class="w-full bg-slate-900 focus:bg-slate-950 border border-slate-600 focus:border-emerald-400 text-white rounded-xl p-2 text-sm font-bold outline-none transition-colors" placeholder="どんな ところ かな？">
+                            <button type="button" onclick="clearText('report-point1')" class="px-3 md:px-4 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-xl btn-pop" title="けす"><i class="fa-solid fa-eraser"></i></button>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <label class="block text-[13px] md:text-sm font-black text-slate-200">
+                            【はたらいている 人と 道具】
+                        </label>
+                        <div class="flex gap-1.5">
+                            <input type="text" id="report-point2" class="w-full bg-slate-900 focus:bg-slate-950 border border-slate-600 focus:border-emerald-400 text-white rounded-xl p-2 text-sm font-bold outline-none transition-colors" placeholder="だれが どんな 道具を つかっている かな？">
+                            <button type="button" onclick="clearText('report-point2')" class="px-3 md:px-4 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-xl btn-pop" title="けす"><i class="fa-solid fa-eraser"></i></button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-3 md:space-y-4 bg-slate-800/60 p-2.5 md:p-3.5 rounded-2xl border border-slate-700 mt-2">
+                    <div class="space-y-2">
+                        <label class="block text-[14px] md:text-sm font-black text-amber-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-lightbulb"></i>
+                            ④ 自分の かんそう・びっくりしたこと
+                        </label>
+                        <div class="flex flex-wrap gap-2 mb-2">
+                            <button type="button" onclick="addTextTo('report-point3', 'おもしろかった！')" class="px-3 py-1.5 bg-pink-600 hover:bg-pink-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-regular fa-face-smile"></i> おもしろかった</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'はじめて しった！')" class="px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-exclamation"></i> はじめてしった</button>
+                            <button type="button" onclick="addTextTo('report-point3', '人が かっこよかった！')" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-user-check"></i> 人がかっこいい</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'どんなものをつかうか わかった。')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-toolbox"></i> どうぐ</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'のりものが すごかった！')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-car-side"></i> のりものがすごい</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'どんな ところか わかった！')" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-building"></i> どんなところがわかった</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'べんりだ（やくにたっている）と おもった！')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-thumbs-up"></i> べんりだとおもった</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'まめちしきを まなべた！')" class="px-3 py-1.5 bg-yellow-600 hover:bg-yellow-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-book"></i> まめちしきをまなべた</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'ちずきごうを まなべた！')" class="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-map"></i> ちずきごうをまなべた</button>
+                            <button type="button" onclick="addTextTo('report-point3', 'りようしたい！')" class="px-3 py-1.5 bg-green-600 hover:bg-green-500 text-white text-[13px] md:text-sm font-bold rounded-lg shadow btn-pop flex items-center gap-1"><i class="fa-solid fa-person-walking"></i> りようしたい</button>
+                        </div>
+                        <div class="flex gap-1.5">
+                            <textarea id="report-point3" rows="2" class="w-full bg-slate-900 focus:bg-slate-950 border-2 border-slate-600 focus:border-amber-400 rounded-xl p-2 text-sm text-white font-bold outline-none transition-colors" placeholder="ボタンをおすか、キーボードで かいてみよう！"></textarea>
+                            <button type="button" onclick="clearText('report-point3')" class="px-3 md:px-4 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-xl btn-pop" title="けす"><i class="fa-solid fa-eraser"></i></button>
+                        </div>
+                    </div>
+                    
+                    <div class="space-y-2 pt-3 border-t border-slate-600/50">
+                        <label class="block text-[14px] md:text-sm font-black text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-pen"></i>
+                            ⑤ じゆうに かいてみよう（もっと しりたいこと など）
+                        </label>
+                        <div class="flex gap-1.5">
+                            <textarea id="report-point4" rows="2" class="w-full bg-slate-900 focus:bg-slate-950 border-2 border-slate-600 focus:border-sky-400 rounded-xl p-2 text-sm text-white font-bold outline-none transition-colors" placeholder="すきな ことを じゆうに かいてね！"></textarea>
+                            <button type="button" onclick="clearText('report-point4')" class="px-3 md:px-4 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-xl btn-pop" title="けす"><i class="fa-solid fa-eraser"></i></button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-2 md:p-3 rounded-xl md:rounded-2xl bg-amber-400/10 border border-amber-400/30 text-[13px] md:text-sm text-slate-200 font-bold flex items-center justify-between mt-2">
+                    <span>🛈 「いんさつする」を押すと、かみ（A4）に プリントできるよ！</span>
+                </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-700 flex items-center justify-end space-x-2 md:space-x-3">
+                <button onclick="closeReportModal()" class="px-3 py-2 md:px-4 md:py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm btn-pop">
+                    とじる
+                </button>
+                <button onclick="printReportSheet()" class="px-4 py-2 md:px-5 md:py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm md:text-base btn-pop flex items-center gap-1.5 shadow">
+                    <i class="fa-solid fa-print"></i>
+                    <span>いんさつする！</span>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <div id="quiz-modal" class="no-print fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-md hidden">
+        <div class="kids-card w-full max-w-lg rounded-2xl md:rounded-3xl p-4 md:p-6 border-pink-400/60 shadow-2xl space-y-4 relative bg-slate-900">
+            
+            <button onclick="closeQuizModal()" class="absolute top-2 right-2 md:top-3 md:right-3 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 w-9 h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center text-lg md:text-xl transition z-10 btn-pop">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="flex items-center space-x-3 pr-6">
+                <div class="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-gradient-to-tr from-pink-500 to-rose-400 text-white flex items-center justify-center text-xl md:text-2xl font-black shadow flex-shrink-0">
+                    <i class="fa-solid fa-graduation-cap"></i>
+                </div>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-amber-300">
+                        まちの はかせ クイズ！
+                    </h3>
+                    <p id="quiz-subtitle" class="text-[13px] md:text-sm text-slate-300 font-bold">
+                        <ruby>施設<rt>しせつ</rt></ruby>の <ruby>役割<rt>やくわり</rt></ruby>、どれくらい 覚えたかな？
+                    </p>
+                </div>
+            </div>
+
+            <div id="quiz-menu" class="space-y-3">
+                <p class="text-base md:text-lg font-black text-white">どちらの クイズに ちょうせん する？</p>
+                <button onclick="startQuiz('facility')" class="w-full p-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-500 text-white font-black text-left flex items-center gap-3 btn-pop shadow">
+                    <span class="text-4xl">🏢</span>
+                    <span>
+                        <span class="block text-lg md:text-xl">しせつクイズ</span>
+                        <span class="block text-sm md:text-base font-bold text-pink-100"><ruby>施設<rt>しせつ</rt></ruby>の <ruby>役割<rt>やくわり</rt></ruby>を あてよう！</span>
+                    </span>
+                </button>
+                <button onclick="startQuiz('scene')" class="w-full p-4 rounded-2xl bg-gradient-to-r from-sky-500 to-emerald-500 text-white font-black text-left flex items-center gap-3 btn-pop shadow">
+                    <span class="text-4xl">🤔</span>
+                    <span>
+                        <span class="block text-lg md:text-xl">こんなとき どこへ いく？</span>
+                        <span class="block text-sm md:text-base font-bold text-sky-100"><ruby>困<rt>こま</rt></ruby>ったとき、どこへ いけば いいかな？</span>
+                    </span>
+                </button>
+            </div>
+
+            <div id="quiz-content" class="hidden space-y-3 md:space-y-3.5">
+                <div class="p-3 md:p-4 rounded-xl md:rounded-2xl bg-slate-800 border border-slate-700 space-y-1.5">
+                    <div class="flex items-center justify-between text-[13px] md:text-sm font-black">
+                        <span id="quiz-num" class="text-amber-400">だい 1 もん / ぜん 5 もん</span>
+                        <span id="quiz-score" class="text-pink-400">てんすう: 0てん</span>
+                    </div>
+                    <h4 id="quiz-question" class="text-base md:text-lg font-black text-white leading-snug">
+                    </h4>
+                </div>
+                <div id="quiz-options" class="grid grid-cols-1 gap-2">
+                </div>
+                <div id="quiz-feedback" class="hidden p-3 rounded-2xl border text-sm md:text-base font-bold flex items-start space-x-3">
+                    <i id="quiz-feedback-icon" class="text-xl md:text-2xl mt-0.5"></i>
+                    <div class="flex-grow">
+                        <div id="quiz-feedback-title" class="font-black text-sm md:text-base mb-0.5"></div>
+                        <p id="quiz-feedback-text" class="text-slate-100 font-extrabold text-[14px] md:text-sm"></p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="quiz-footer" class="hidden flex justify-end flex-wrap gap-3 pt-1">
+                <button id="quiz-next-btn" onclick="nextQuizQuestion()" class="hidden px-4 py-2 md:px-5 md:py-2.5 rounded-xl md:rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm md:text-base transition btn-pop">
+                    つぎの もんだいへ <i class="fa-solid fa-arrow-right ml-1"></i>
+                </button>
+                <div id="quiz-end-btns" class="hidden w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button onclick="startQuiz(currentQuizMode)" class="px-4 py-3 rounded-xl md:rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base transition btn-pop flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-rotate-right"></i> もういちど ちょうせん！
+                    </button>
+                    <button onclick="showQuizMenu()" class="px-4 py-3 rounded-xl md:rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-base transition btn-pop flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-list"></i> べつの クイズを えらぶ
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <div id="printable-worksheet" class="hidden">
+        <div class="worksheet-container p-6 space-y-6 max-w-3xl mx-auto" style="font-family: sans-serif;">
+            <div style="border-bottom: 4px solid black; padding-bottom: 16px; text-align: center;">
+                <h1 style="font-size: 24px; font-weight: 900; margin: 0;">私の 町の 施設 調べ学習シート</h1>
+                <p style="font-size: 14px; font-weight: bold; margin-top: 8px;">生活科・社会科「みんなの つかう 施設（しせつ）」</p>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: bold; border-bottom: 2px solid gray; padding-bottom: 8px;">
+                <div>名前： <span id="print-student-name" style="font-weight: 900; border-bottom: 1px solid black; padding: 0 16px;">＿＿＿＿＿＿＿＿</span></div>
+                <div>日付： <span id="print-date" style="font-weight: 900;">202X年 X月 X日</span></div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 16px; font-size: 14px; font-weight: bold;">
+                <div style="padding: 12px; border: 2px solid black; border-radius: 8px;">
+                    <span style="font-weight: 900; font-size: 16px; color: #1e40af;">【調べた 施設（しせつ）】</span>
+                    <div id="print-facility-name" style="font-size: 20px; font-weight: 900; margin-top: 4px;">＿＿＿＿＿＿＿＿</div>
+                </div>
+
+                <div style="padding: 12px; border: 2px solid black; border-radius: 8px;">
+                    <span style="font-weight: 900; font-size: 16px; color: #1e40af;">① どんな 役割（やくわり）があるかな？</span>
+                    <p id="print-point1-text" style="color: #1f2937; line-height: 1.6; font-weight: 600; margin-top: 4px;"></p>
+                </div>
+
+                <div style="padding: 12px; border: 2px solid black; border-radius: 8px;">
+                    <span style="font-weight: 900; font-size: 16px; color: #1e40af;">② はたらいている 人や 道具</span>
+                    <p id="print-point2-text" style="color: #1f2937; line-height: 1.6; font-weight: 600; margin-top: 4px;"></p>
+                </div>
+
+                <div style="padding: 12px; border: 2px solid black; border-radius: 8px; min-height: 100px;">
+                    <span style="font-weight: 900; font-size: 16px; color: #1e40af;">③ 感想（かんそう）・びっくりしたこと</span>
+                    <p id="print-point3-text" style="color: #1f2937; line-height: 1.6; font-weight: 600; margin-top: 4px;"></p>
+                </div>
+
+                <div style="padding: 12px; border: 2px solid black; border-radius: 8px; min-height: 100px;">
+                    <span style="font-weight: 900; font-size: 16px; color: #1e40af;">④ じゆうきじゅつ（もっと しりたいこと など）</span>
+                    <p id="print-point4-text" style="color: #1f2937; line-height: 1.6; font-weight: 600; margin-top: 4px;"></p>
+                </div>
+            </div>
+
+            <div style="text-align: right; font-size: 12px; font-weight: bold; color: #6b7280; padding-top: 16px;">
+                ★「わたしたちのまちの<ruby>施設<rt>しせつ</rt></ruby>大ずかん」より 作成
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const POLICE_CAR_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="26" y="12" width="12" height="5" rx="2" fill="#ef4444"/><rect x="28" y="10" width="8" height="2" rx="1" fill="#fca5a5"/><path d="M12 36 L18 20 C20 17 24 16 28 16 L36 16 C40 16 44 17 46 20 L52 36 Z" fill="#ffffff" stroke="#0f172a" stroke-width="2"/><path d="M20 22 L29 22 L29 32 L15 32 Z" fill="#38bdf8"/><path d="M33 22 L44 22 L48 32 L33 32 Z" fill="#38bdf8"/><path d="M6 34 C6 32 8 30 11 30 L53 30 C56 30 58 32 58 34 L60 44 C60 46 58 48 55 48 L9 48 C6 48 4 46 4 44 Z" fill="#0f172a"/><path d="M26 36 L38 36 L38 40 L26 40 Z" fill="#ffffff"/><circle cx="32" cy="38" r="2" fill="#eab308"/><rect x="56" y="34" width="3" height="5" rx="1" fill="#fef08a"/><rect x="5" y="34" width="3" height="5" rx="1" fill="#f87171"/><circle cx="16" cy="48" r="7" fill="#334155"/><circle cx="16" cy="48" r="3" fill="#cbd5e1"/><circle cx="48" cy="48" r="7" fill="#334155"/><circle cx="48" cy="48" r="3" fill="#cbd5e1"/></svg>`;
+        const SOCIAL_WORKER_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 62 C 12 48 20 42 32 42 C 44 42 52 48 52 62 Z" fill="#f9a8d4" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 42 L32 52 L42 42" fill="#f472b6" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 46 L32 54 L39 46" fill="none" stroke="#94a3b8" stroke-width="2"/><rect x="25" y="52" width="14" height="8" rx="1" fill="#ffffff" stroke="#334155" stroke-width="2.5"/><line x1="28" y1="56" x2="30" y2="56" stroke="#334155" stroke-width="1.5" stroke-linecap="round"/><line x1="32" y1="56" x2="36" y2="56" stroke="#334155" stroke-width="1.5" stroke-linecap="round"/><path d="M27 30 L27 42 L37 42 L37 30 Z" fill="#ffedd5" stroke="#334155" stroke-width="2.5"/><path d="M19 20 C 19 32 20 38 25 38 L 25 24 Z" fill="#8b5a2b" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M45 20 C 45 32 44 38 39 38 L 39 24 Z" fill="#8b5a2b" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="22" r="12" fill="#ffedd5" stroke="#334155" stroke-width="2.5"/><path d="M18 20 C 18 6 26 2 32 2 C 40 2 46 8 46 20 C 46 20 40 10 34 10 C 26 10 18 20 18 20 Z" fill="#8b5a2b" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><line x1="27" y1="22" x2="27" y2="24" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/><line x1="37" y1="22" x2="37" y2="24" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/><path d="M29 27 C 29 30 35 30 35 27 Z" fill="#fca5a5" stroke="#334155" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+        const DOCTOR_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 62 C 12 48 20 42 32 42 C 44 42 52 48 52 62 Z" fill="#f8fafc" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 42 L32 50 L39 42 Z" fill="#bae6fd" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M30 49 L34 49 L32 58 Z" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1"/><path d="M22 42 L26 54 L32 42 L38 54 L42 42" fill="none" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/><path d="M23 42 C 23 54 41 54 41 42" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/><path d="M32 53 L32 59" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="61" r="3" fill="#cbd5e1" stroke="#334155" stroke-width="2"/><path d="M27 30 L27 42 L37 42 L37 30 Z" fill="#ffedd5" stroke="#334155" stroke-width="2.5"/><circle cx="32" cy="22" r="12" fill="#ffedd5" stroke="#334155" stroke-width="2.5"/><path d="M18 22 C 18 6 46 6 46 22 C 46 22 40 10 32 10 C 24 10 18 22 18 22 Z" fill="#334155" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 22 L19 28 C 22 28 22 22 22 22 Z" fill="#334155"/><path d="M45 22 L45 28 C 42 28 42 22 42 22 Z" fill="#334155"/><line x1="27" y1="22" x2="27" y2="24" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/><line x1="37" y1="22" x2="37" y2="24" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/><path d="M29 27 C 29 30 35 30 35 27 Z" fill="#fca5a5" stroke="#334155" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+        // 施設ごとの「おもなお店」。f はロゴ画像のファイル名（logos フォルダの中の .png）。画像がまだ無いときは名前だけのタイルになる
+        const SHOPS = {
+            supermarket: [
+                { n: 'オーケーストア', f: 'ok-store' }, { n: 'FUJIスーパー', f: 'fuji-super' }, { n: 'ユーコープ', f: 'ucoop' },
+                { n: 'ロピア', f: 'lopia' }, { n: 'ライフ', f: 'life' }, { n: 'そうてつローゼン', f: 'sotetsu-rosen' },
+                { n: 'まいばすけっと', f: 'maibasket' }, { n: 'イオン', f: 'aeon' }
+            ],
+            convenience: [
+                { n: 'セブンイレブン', f: 'seven-eleven' }, { n: 'ファミリーマート', f: 'familymart' }, { n: 'ローソン', f: 'lawson' }
+            ],
+            drugstore: [
+                { n: 'クリエイト', f: 'create' }, { n: 'ハックドラッグ', f: 'hac' }, { n: 'ウェルシア', f: 'welcia' },
+                { n: 'サンドラッグ', f: 'sundrug' }, { n: 'マツモトキヨシ', f: 'matsumotokiyoshi' }
+            ],
+            homecenter: [
+                { n: 'コーナン', f: 'konan' }, { n: 'ロイヤル<br>ホームセンター', f: 'royal-home' }, { n: 'カインズ', f: 'cainz' },
+                { n: 'DCM', f: 'dcm' }, { n: 'コメリ', f: 'komeri' }
+            ]
+        };
+        const HALL_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow-md" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="6" y="8" width="44" height="28" fill="#a9c7b8" stroke="#334155" stroke-width="1.2"/><path d="M6 15H50M6 22H50M6 29H50" stroke="#8fb09f" stroke-width="0.8"/><path d="M22 17H44M26 22H42" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><rect x="10" y="13" width="3.5" height="6" rx="0.8" fill="#e0f2fe" stroke="#334155" stroke-width="0.8"/><rect x="6" y="36" width="38" height="18" fill="#e9dfc6" stroke="#334155" stroke-width="1.2"/><path d="M15 36V54M25 36V54M35 36V54" stroke="#bfae86" stroke-width="1.6"/><rect x="18" y="43" width="5" height="11" fill="#7c8a99" stroke="#334155" stroke-width="0.8"/><path d="M44 54V41Q44 36 50 36H54Q61 36 61 43V54Z" fill="#d8c9a3" stroke="#334155" stroke-width="1.2" stroke-linejoin="round"/><path d="M44 42H61M44 48H61" stroke="#b9a77c" stroke-width="0.9"/><rect x="0" y="54" width="64" height="5" rx="2" fill="#1f2937"/><circle cx="53" cy="50" r="3.6" fill="#f97316" stroke="#334155" stroke-width="0.9"/><path d="M49.4 50H56.6M53 46.4V53.6" stroke="#7c2d12" stroke-width="0.8"/></svg>`;
+        const DAYHOME_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow-md" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="16" width="12" height="22" fill="#fde9b6" stroke="#334155" stroke-width="1.2"/><rect x="48" y="8" width="12" height="30" fill="#fde9b6" stroke="#334155" stroke-width="1.2"/><rect x="14" y="10" width="36" height="22" fill="#bae6fd" stroke="#334155" stroke-width="1.2"/><path d="M20 10V32M26 10V32M32 10V32M38 10V32M44 10V32M14 19H50M14 25H50" stroke="#ffffff" stroke-width="1"/><rect x="4" y="37" width="12" height="17" fill="#9f3a38" stroke="#334155" stroke-width="1.2"/><rect x="7" y="41" width="6" height="6" rx="0.8" fill="#e0f2fe" stroke="#334155" stroke-width="0.8"/><rect x="21" y="38" width="14" height="16" fill="#e0f2fe" stroke="#334155" stroke-width="1.2"/><path d="M28 38V54" stroke="#334155" stroke-width="1"/><path d="M40 54V37H52C59 37 62 41 62 46V54Z" fill="#d9885a" stroke="#334155" stroke-width="1.2" stroke-linejoin="round"/><path d="M40 42H62M40 47H62M40 52H62" stroke="#b45f33" stroke-width="1"/><rect x="1" y="31" width="42" height="4" rx="0.8" fill="#1f2937"/><rect x="1" y="35" width="42" height="2.2" fill="#d97706"/><rect x="17" y="37" width="2.6" height="17" fill="#1f2937"/><rect x="36.5" y="37" width="2.6" height="17" fill="#1f2937"/><rect x="0" y="54" width="64" height="5" rx="2" fill="#1f2937"/><circle cx="6.5" cy="52" r="1.8" fill="#f9a8d4"/><circle cx="10.5" cy="52.4" r="1.8" fill="#fb7185"/><circle cx="14.2" cy="52" r="1.6" fill="#fde047"/></svg>`;
+        const DAYHOME_EXAMPLES = `<div class="space-y-2"><div class="flex items-center gap-3 p-2 rounded-xl bg-slate-900/60"><span class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-black text-sm md:text-base whitespace-nowrap"><ruby>戸塚区<rt>とつかく</rt></ruby></span><span class="text-lg md:text-xl font-black text-sky-300">ひかり</span></div><div class="flex items-center gap-3 p-2 rounded-xl bg-slate-900/60"><span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-sm md:text-base whitespace-nowrap"><ruby>栄区<rt>さかえく</rt></ruby></span><span class="text-lg md:text-xl font-black text-emerald-300"><ruby>径<rt>みち</rt></ruby></span></div><div class="flex items-center gap-3 p-2 rounded-xl bg-slate-900/60"><span class="px-2.5 py-1 rounded-lg bg-orange-600 text-white font-black text-sm md:text-base whitespace-nowrap"><ruby>泉区<rt>いずみく</rt></ruby></span><span class="text-lg md:text-xl font-black text-orange-300">かがやき</span></div><p class="text-[14px] md:text-sm text-slate-200 font-bold pt-1">ほかの <ruby>区<rt>く</rt></ruby>にも あるよ！ じぶんの すむ まちの ホームも しらべて みよう！</p></div>`;
+        const COUNSELING_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow-md" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 32 4 C 18 4 8 11 8 20 C 8 29 18 36 32 36 C 34 36 36 36 38 35 L 45 42 L 43 33 C 51 30 56 25 56 20 C 56 11 46 4 32 4 Z" fill="#cbd5e1" /><path d="M 32 5 C 19 5 10 11.5 10 20 C 10 28.5 19 35 32 35 C 33.5 35 35 34.5 36.5 34 L 42 39 L 41 33 C 48 30 54 25.5 54 20 C 54 11.5 45 5 32 5 Z" fill="#ffffff" /><circle cx="20" cy="30" r="5.5" fill="#1f2937" /><path d="M 19 37 L 19 49 L 29 49 L 29 60 C 29 62 25 62 25 60 L 25 53 L 13 53 C 11 53 13 37 19 37 Z" fill="#1f2937" /><path d="M 21 40 L 26 44 L 32 44" fill="none" stroke="#1f2937" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /><rect x="13" y="52" width="10" height="3" rx="1" fill="#475569" /><rect x="17" y="55" width="2" height="7" fill="#475569" /><rect x="15" y="61" width="6" height="2" rx="1" fill="#475569" /><circle cx="44" cy="30" r="5.5" fill="#1f2937" /><path d="M 45 37 L 45 49 L 35 49 L 35 60 C 35 62 39 62 39 60 L 39 53 L 51 53 C 53 53 51 37 45 37 Z" fill="#1f2937" /><path d="M 43 40 L 37 43 L 32 39" fill="none" stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M 44 38 L 38 41 L 34 37" fill="none" stroke="#1f2937" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><rect x="41" y="52" width="12" height="3" rx="1" fill="#475569" /><rect x="46" y="55" width="2" height="7" fill="#475569" /><rect x="40" y="49" width="12" height="2" fill="#64748b" /><rect x="45" y="51" width="2" height="10" fill="#64748b" /><rect x="42" y="61" width="8" height="2" fill="#64748b" /><path d="M50 49 L52 35" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+        const HELLOWORK_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow-md" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="16" y="12" width="24" height="32" rx="2" fill="#ffffff" stroke="#334155" stroke-width="2"/><line x1="22" y1="20" x2="34" y2="20" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/><line x1="22" y1="26" x2="34" y2="26" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/><line x1="22" y1="32" x2="28" y2="32" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/><circle cx="40" cy="40" r="12" fill="#bae6fd" stroke="#0369a1" stroke-width="2.5"/><path d="M48 48 L58 58" stroke="#0369a1" stroke-width="4.5" stroke-linecap="round"/><path d="M42 34 C44 36 44 39 42 41" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>`;
+        const RYOIKU_SVG = `<svg class="w-9 h-9 md:w-11 md:h-11 inline-block drop-shadow-md" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M 12 38 L 52 38 L 60 52 L 4 52 Z" fill="#1f2937"/><path d="M 4 52 L 60 52 L 60 55 L 4 55 Z" fill="#111827"/><circle cx="24" cy="20" r="6" fill="#334155" /><path d="M 15 36 C 15 26 33 26 33 36 L 33 42 L 15 42 Z" fill="#334155" /><path d="M 31 32 L 36 38 L 40 38" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M 28 34 L 32 40 L 36 40" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="30" r="6" fill="#334155" /><path d="M 39 52 C 39 40 57 40 57 52 L 57 60 L 39 60 Z" fill="#334155" /><rect x="28" y="42" width="4" height="4" rx="0.5" fill="#ef4444"/><rect x="34" y="43" width="4" height="4" rx="0.5" fill="#ef4444"/><rect x="22" y="46" width="4.5" height="4.5" rx="0.5" fill="#dc2626"/><rect x="29" y="47" width="4.5" height="4.5" rx="0.5" fill="#dc2626"/><rect x="36" y="46" width="4.5" height="4.5" rx="0.5" fill="#dc2626"/></svg>`;
+
+        const MAP_SYMBOL_TOWN_HALL = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" class="w-full h-full"><circle cx="32" cy="32" r="26"/></svg>`;
+        const MAP_SYMBOL_CITY_HALL = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" class="w-full h-full"><circle cx="32" cy="32" r="26"/><circle cx="32" cy="32" r="14"/></svg>`;
+        const MAP_SYMBOL_POLICE = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" class="w-full h-full"><circle cx="32" cy="32" r="26"/><line x1="14" y1="14" x2="50" y2="50"/><line x1="50" y1="14" x2="14" y2="50"/></svg>`;
+        const MAP_SYMBOL_FIRE = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" class="w-full h-full" stroke-linecap="round"><path d="M 16 18 C 16 40, 48 40, 48 18"/><line x1="32" y1="34" x2="32" y2="60"/></svg>`;
+        const MAP_SYMBOL_HOSPITAL = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" class="w-full h-full" stroke-linejoin="round"><path d="M 12 12 L 52 12 L 52 36 L 32 56 L 12 36 Z"/><line x1="32" y1="22" x2="32" y2="42" stroke-width="6"/><line x1="22" y1="32" x2="42" y2="32" stroke-width="6"/></svg>`;
+        const MAP_SYMBOL_POST = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="square" class="w-full h-full"><circle cx="32" cy="32" r="28"/><line x1="14" y1="22" x2="50" y2="22"/><line x1="14" y1="36" x2="50" y2="36"/><line x1="32" y1="36" x2="32" y2="54"/></svg>`;
+        const MAP_SYMBOL_SCHOOL = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="square" class="w-full h-full"><line x1="32" y1="8" x2="32" y2="18"/><line x1="12" y1="18" x2="52" y2="18"/><line x1="44" y1="18" x2="16" y2="54"/><line x1="20" y1="18" x2="48" y2="54"/></svg>`;
+        const MAP_SYMBOL_LIBRARY = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" class="w-full h-full" style="transform: rotate(-15deg) scale(0.85);"><path d="M 14 20 Q 24 16 32 22 L 32 50 Q 24 44 14 48 Z"/><path d="M 50 20 Q 40 16 32 22 L 32 50 Q 40 44 50 48 Z"/></svg>`;
+
+        // === 変更点 ===
+        // URLエンコード(encodeURI)を追加し、iPadやGitHub Pages等でも特殊文字・日本語ファイル名が読み込めるようにしました
+        const FACILITIES_DATA = [
+            {
+                id: 'school', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '🏫', bgGradient: 'from-purple-600 to-indigo-700',
+                title: '<ruby>学校<rt>がっこう</rt></ruby>', plainTitle: '学校（がっこう）',
+                subtitle: 'みんなで <ruby>楽<rt>たの</rt></ruby>しく <ruby>勉強<rt>べんきょう</rt></ruby>し <ruby>成長<rt>せいちょう</rt></ruby>する！',
+                desc: '<ruby>小学校<rt>しょうがっこう</rt></ruby>や <ruby>特別<rt>とくべつ</rt></ruby><ruby>支援<rt>しえん</rt></ruby><ruby>学校<rt>がっこう</rt></ruby>など、お<ruby>友<rt>とも</rt></ruby><ruby>達<rt>だち</rt></ruby>と <ruby>一緒<rt>いっしょ</rt></ruby>に <ruby>勉強<rt>べんきょう</rt></ruby>や <ruby>行事<rt>ぎょうじ</rt></ruby>を たのしむ <ruby>場所<rt>ばしょ</rt></ruby>だよ！',
+                workers: '<ruby>先生<rt>せんせい</rt></ruby>、<ruby>主事<rt>しゅじ</rt></ruby>さん、<ruby>栄養士<rt>えいようし</rt></ruby>さん', tools: '<ruby>黒板<rt>こくばん</rt></ruby>、タブレット、<ruby>体育館<rt>たいいくかん</rt></ruby>',
+                trivia: '<ruby>学校<rt>がっこう</rt></ruby>の <ruby>校庭<rt>こうてい</rt></ruby>や <ruby>体育館<rt>たいいくかん</rt></ruby>は、大きな <ruby>地震<rt>じしん</rt></ruby>の ときに みんなが <ruby>避難<rt>ひなん</rt></ruby>する <ruby>場所<rt>ばしょ</rt></ruby>にも なるよ！',
+                mapSymbol: MAP_SYMBOL_SCHOOL,
+                image: encodeURI('./⑫学校.jpg')
+            },
+            {
+                id: 'police', category: 'safety', catLabel: '🛡️ <ruby>安全<rt>あんぜん</rt></ruby>を まもる',
+                icon: POLICE_CAR_SVG, bgGradient: 'from-blue-600 to-indigo-700',
+                title: '<ruby>警察署<rt>けいさつしょ</rt></ruby>', plainTitle: '警察署（けいさつしょ）',
+                subtitle: '<ruby>事件<rt>じけん</rt></ruby>や <ruby>事故<rt>じこ</rt></ruby>から まちを まもる！',
+                desc: 'まちの <ruby>人々<rt>ひとびと</rt></ruby>が あんしんして くらせるように、パトロールをしたり、<ruby>交通<rt>こうつう</rt></ruby><ruby>安全<rt>あんぜん</rt></ruby>の おねがいを したり するところだよ！',
+                workers: '<ruby>警察官<rt>けいさつかん</rt></ruby>、<ruby>白バイ<rt>しろばい</rt></ruby><ruby>隊員<rt>たいいん</rt></ruby>', tools: 'パトカー、<ruby>白バイ<rt>しろばい</rt></ruby>、<ruby>手帳<rt>てちょう</rt></ruby>、<ruby>無線機<rt>むせんき</rt></ruby>',
+                phone: '110番', phoneNote: '<ruby>事件<rt>じけん</rt></ruby>・<ruby>事故<rt>じこ</rt></ruby>の とき！', trivia: 'パトカーの 上についている 赤いランプは、<ruby>急<rt>いそ</rt></ruby>いでいるときに グルグルまわして <ruby>音<rt>おと</rt></ruby>を ならすよ！',
+                mapSymbol: MAP_SYMBOL_POLICE,
+                image: encodeURI('./①警察署.jpg')
+            },
+            {
+                id: 'fire', category: 'safety', catLabel: '🛡️ <ruby>安全<rt>あんぜん</rt></ruby>を まもる',
+                icon: '🚒', bgGradient: 'from-red-600 to-rose-700',
+                title: '<ruby>消防署<rt>しょうぼうしょ</rt></ruby>', plainTitle: '消防署（しょうぼうしょ）',
+                subtitle: '<ruby>火事<rt>かじ</rt></ruby>や <ruby>怪我<rt>けが</rt></ruby>の ときに <ruby>駆けつける<rt>かけつける</rt></ruby>！',
+                desc: '<ruby>火事<rt>かじ</rt></ruby>を けしたり、<ruby>急<rt>きゅう</rt></ruby>な <ruby>病気<rt>びょうき</rt></ruby>や <ruby>怪我<rt>けが</rt></ruby>をした人を <ruby>病院<rt>びょういん</rt></ruby>へ はこんだり するところだよ。',
+                workers: '<ruby>消防士<rt>しょうぼうし</rt></ruby>、<ruby>救急<rt>きゅうきゅう</rt></ruby><ruby>隊員<rt>たいいん</rt></ruby>', tools: 'はしご<ruby>車<rt>しゃ</rt></ruby>、ポンプ<ruby>車<rt>しゃ</rt></ruby>、<ruby>救急車<rt>きゅうきゅうしゃ</rt></ruby>',
+                phone: '119番', phoneNote: '<ruby>火事<rt>かじ</rt></ruby>・<ruby>救急<rt>きゅうきゅう</rt></ruby>の とき！', trivia: '<ruby>消防士<rt>しょうぼうし</rt></ruby>さんは、<ruby>通知<rt>つうち</rt></ruby>が なってから わずか 1<ruby>分<rt>いっぷん</rt></ruby>で <ruby>着替え<rt>きがえ</rt></ruby>て <ruby>出発<rt>しゅっぱつ</rt></ruby>するんだよ！',
+                mapSymbol: MAP_SYMBOL_FIRE,
+                image: encodeURI('./②消防署.jpg')
+            },
+            {
+                id: 'ward', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: '🏢', bgGradient: 'from-emerald-600 to-teal-700',
+                title: '<ruby>区役所<rt>くやくしょ</rt></ruby>・<ruby>市役所<rt>しやくしょ</rt></ruby>', plainTitle: '区役所・市役所（くやくしょ・しやくしょ）',
+                subtitle: 'まちの <ruby>生活<rt>せいかつ</rt></ruby><ruby>全般<rt>ぜんぱん</rt></ruby>を サポート！',
+                desc: 'みんなが くらす まちを <ruby>住<rt>す</rt></ruby>みやすくするための お<ruby>仕事<rt>しごと</rt></ruby>を しているよ。<ruby>手続<rt>てつづ</rt></ruby>きや <ruby>相談<rt>そうだん</rt></ruby>も できるよ！',
+                workers: '<ruby>役所<rt>やくしょ</rt></ruby>の <ruby>職員<rt>しょくいん</rt></ruby>さん', tools: 'パソコン、<ruby>書類<rt>しょるい</rt></ruby>、マイナンバーカード',
+                trivia: 'みんなの「<ruby>住民票<rt>じゅうみんひょう</rt></ruby>」という おうちの <ruby>記録<rt>きろく</rt></ruby>も、<ruby>区役所<rt>くやくしょ</rt></ruby>で <ruby>大切<rt>たいせつ</rt></ruby>に <ruby>管理<rt>かんり</rt></ruby>されているよ！',
+                mapSymbols: [
+                    { svg: MAP_SYMBOL_TOWN_HALL, label: '<ruby>区役所<rt>くやくしょ</rt></ruby>', note: '<ruby>町役場<rt>まちやくば</rt></ruby>も この マークだよ' },
+                    { svg: MAP_SYMBOL_CITY_HALL, label: '<ruby>市役所<rt>しやくしょ</rt></ruby>', note: '<ruby>東京<rt>とうきょう</rt></ruby>の <ruby>区役所<rt>くやくしょ</rt></ruby>も この マークだよ' }
+                ],
+                image: encodeURI('./⑧区役所.jpg')
+            },
+            {
+                id: 'kokaido', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: HALL_SVG, bgGradient: 'from-orange-500 to-rose-600',
+                title: '<ruby>公会堂<rt>こうかいどう</rt></ruby>・スポーツセンター', plainTitle: '公会堂・スポーツセンター（こうかいどう・すぽーつせんたー）',
+                subtitle: '<ruby>発表会<rt>はっぴょうかい</rt></ruby>を <ruby>見<rt>み</rt></ruby>たり、<ruby>体<rt>からだ</rt></ruby>を うごかしたり できる！',
+                desc: 'みんなが <ruby>集<rt>あつ</rt></ruby>まって、<ruby>発表会<rt>はっぴょうかい</rt></ruby>や コンサート、<ruby>講演会<rt>こうえんかい</rt></ruby>を したり <ruby>見<rt>み</rt></ruby>たり する ところだよ。<ruby>公会堂<rt>こうかいどう</rt></ruby>には、500〜600<ruby>人<rt>にん</rt></ruby>が <ruby>入<rt>はい</rt></ruby>れる <ruby>大<rt>おお</rt></ruby>きな ホールが あるよ。<ruby>横浜市<rt>よこはまし</rt></ruby>の 18の <ruby>区<rt>く</rt></ruby>には、それぞれ <ruby>公会堂<rt>こうかいどう</rt></ruby>が あって、スポーツセンターが いっしょの たてものに なっている ところも あるよ！（<ruby>栄区<rt>さかえく</rt></ruby>など）',
+                workers: '<ruby>職員<rt>しょくいん</rt></ruby>さん、ステージの スタッフ、スポーツの <ruby>先生<rt>せんせい</rt></ruby>', tools: 'ステージ、<ruby>音響<rt>おんきょう</rt></ruby>の <ruby>機械<rt>きかい</rt></ruby>、<ruby>体育室<rt>たいいくしつ</rt></ruby>、トレーニングの <ruby>道具<rt>どうぐ</rt></ruby>',
+                trivia: '<ruby>公会堂<rt>こうかいどう</rt></ruby>は、<ruby>市民<rt>しみん</rt></ruby>の <ruby>集会<rt>しゅうかい</rt></ruby>や <ruby>行事<rt>ぎょうじ</rt></ruby>の ために つくられた ところなんだよ。<ruby>学校<rt>がっこう</rt></ruby>の <ruby>合唱<rt>がっしょう</rt></ruby>の <ruby>発表<rt>はっぴょう</rt></ruby>に つかわれる ことも あるよ！',
+                image: encodeURI('./㉖公会堂・スポーツセンター.jpg')
+            },
+            {
+                id: 'hospital', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: '🏥', bgGradient: 'from-cyan-600 to-blue-700',
+                title: '<ruby>病院<rt>びょういん</rt></ruby>', plainTitle: '病院（びょういん）',
+                subtitle: '<ruby>病気<rt>びょうき</rt></ruby>や <ruby>怪我<rt>けが</rt></ruby>を <ruby>治<rt>なお</rt></ruby>す！',
+                desc: '<ruby>体<rt>からだ</rt></ruby>が <ruby>痛<rt>いた</rt></ruby>いときや <ruby>風邪<rt>かぜ</rt></ruby>を ひいたときに、お<ruby>医者<rt>いしゃ</rt></ruby>さんが <ruby>診察<rt>しんさつ</rt></ruby>して お<ruby>薬<rt>くすり</rt></ruby>を くれる ところだよ。',
+                workers: '<ruby>医師<rt>いし</rt></ruby>（お<ruby>医者<rt>いしゃ</rt></ruby>さん）、<ruby>看護師<rt>かんごし</rt></ruby>さん', tools: '<ruby>聴診器<rt>ちょうしんき</rt></ruby>、レントゲン、<ruby>診察券<rt>しんさつけん</rt></ruby>',
+                trivia: 'お<ruby>医者<rt>いしゃ</rt></ruby>さんが <ruby>胸<rt>むね</rt></ruby>に あてる「<ruby>聴診器<rt>ちょうしんき</rt></ruby>」は、<ruby>心臓<rt>しんぞう</rt></ruby>や お<ruby>腹<rt>なか</rt></ruby>の <ruby>音<rt>おと</rt></ruby>を <ruby>聴<rt>き</rt></ruby>いているんだよ！',
+                mapSymbol: MAP_SYMBOL_HOSPITAL,
+                image: encodeURI('./⑨病院.jpg')
+            },
+            {
+                id: 'psychiatry', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: '🧠', bgGradient: 'from-indigo-600 to-purple-700',
+                title: '<ruby>病院<rt>びょういん</rt></ruby>（<ruby>精神科<rt>せいしんか</rt></ruby>）', plainTitle: '病院（精神科）（びょういん せいしんか）',
+                subtitle: 'こころの <ruby>健康<rt>けんこう</rt></ruby>や <ruby>障害<rt>しょうがい</rt></ruby>についての <ruby>相談<rt>そうだん</rt></ruby>を サポート！',
+                desc: '<ruby>不安<rt>ふあん</rt></ruby>なとき、こころの <ruby>疲<rt>つか</rt></ruby>れや なやみを お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>相談<rt>そうだん</rt></ruby>して、こころを <ruby>元気<rt>げんき</rt></ruby>に するところだよ！',
+                workers: '<ruby>精神科医<rt>せいしんかい</rt></ruby>、カウンセラー', tools: 'カウンセリングルーム、お<ruby>薬<rt>くすり</rt></ruby>',
+                trivia: 'からだの <ruby>風邪<rt>かぜ</rt></ruby>と <ruby>同<rt>おな</rt></ruby>じように、こころも <ruby>疲<rt>つか</rt></ruby>れたら お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>相談<rt>そうだん</rt></ruby>して <ruby>休<rt>やす</rt></ruby>ませることが とても <ruby>大切<rt>たいせつ</rt></ruby>なんだよ！',
+                mapSymbol: MAP_SYMBOL_HOSPITAL,
+                image: encodeURI('./⑩病院精神科.jpg')
+            },
+            {
+                id: 'post', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: '📮', bgGradient: 'from-pink-600 to-rose-700',
+                title: '<ruby>郵便局<rt>ゆうびんきょく</rt></ruby>', plainTitle: '郵便局（ゆうびんきょく）',
+                subtitle: '<ruby>手紙<rt>てがみ</rt></ruby>や <ruby>荷物<rt>にもつ</rt></ruby>を <ruby>全国<rt>ぜんこく</rt></ruby>へ <ruby>届<rt>とど</rt></ruby>ける！',
+                desc: 'ポストに <ruby>入<rt>い</rt></ruby>れた <ruby>手紙<rt>てがみ</rt></ruby>や <ruby>小包<rt>こづつみ</rt></ruby>を、<ruby>日本<rt>にほん</rt></ruby>じゅう・<ruby>世界<rt>せかい</rt></ruby>じゅうの <ruby>人<rt>ひと</rt></ruby>へ <ruby>届<rt>とど</rt></ruby>けてくれる ところだよ。',
+                workers: '<ruby>郵便<rt>ゆうびん</rt></ruby><ruby>配達員<rt>はいたついん</rt></ruby>さん、<ruby>窓口<rt>まどぐち</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>', tools: '赤いバイク、<ruby>配達<rt>はいたつ</rt></ruby>バッグ、ATM',
+                trivia: '<ruby>郵便局<rt>ゆうびんきょく</rt></ruby>の マーク「〒」は、<ruby>昔<rt>むかし</rt></ruby>の お<ruby>役所<rt>やくしょ</rt></ruby>の なまえから <ruby>作<rt>つく</rt></ruby>られたんだよ！',
+                mapSymbol: MAP_SYMBOL_POST,
+                image: encodeURI('./⑪郵便局.jpg')
+            },
+            {
+                id: 'library', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '📖', bgGradient: 'from-amber-500 to-orange-600',
+                title: '<ruby>図書館<rt>としょかん</rt></ruby>', plainTitle: '図書館（としょかん）',
+                subtitle: 'たくさんの <ruby>本<rt>ほん</rt></ruby>が <ruby>自由<rt>じゆう</rt></ruby>に <ruby>読<rt>よ</rt></ruby>める！',
+                desc: '<ruby>絵本<rt>えほん</rt></ruby>や <ruby>図鑑<rt>ずかん</rt></ruby>など たくさんの <ruby>本<rt>ほん</rt></ruby>を <ruby>無料<rt>むりょう</rt></ruby>で <ruby>貸<rt>か</rt></ruby>りられる ところだよ。<ruby>静<rt>しず</rt></ruby>かに <ruby>勉強<rt>べんきょう</rt></ruby>する <ruby>場所<rt>ばしょ</rt></ruby>でもあるよ！',
+                workers: '<ruby>司書<rt>ししょ</rt></ruby>さん', tools: '<ruby>貸出<rt>かしだし</rt></ruby>カード、バーコードリーダー、<ruby>本棚<rt>ほんだな</rt></ruby>',
+                trivia: '<ruby>図書館<rt>としょかん</rt></ruby>には、<ruby>何十年<rt>なんじゅうねん</rt></ruby>も <ruby>前<rt>まえ</rt></ruby>の <ruby>古<rt>ふる</rt></ruby>い <ruby>新聞<rt>しんぶん</rt></ruby>や まちの <ruby>歴史<rt>れきし</rt></ruby>の <ruby>本<rt>ほん</rt></ruby>も たくさん <ruby>保管<rt>ほかん</rt></ruby>されているよ！',
+                mapSymbol: MAP_SYMBOL_LIBRARY,
+                image: encodeURI('./⑯図書館.png')
+            },
+            {
+                id: 'museum', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '🏛️', bgGradient: 'from-violet-600 to-fuchsia-700',
+                title: '<ruby>博物館<rt>はくぶつかん</rt></ruby>・<ruby>美術館<rt>びじゅつかん</rt></ruby>', plainTitle: '博物館・美術館（はくぶつかん・びじゅつかん）',
+                subtitle: '<ruby>昔<rt>むかし</rt></ruby>の <ruby>宝物<rt>たからもの</rt></ruby>や <ruby>素敵<rt>すてき</rt></ruby>な <ruby>絵<rt>え</rt></ruby>を <ruby>見<rt>み</rt></ruby>る！',
+                desc: '<ruby>昔<rt>むかし</rt></ruby>の くらしの <ruby>道具<rt>どうぐ</rt></ruby>や <ruby>恐竜<rt>きょうりゅう</rt></ruby>の <ruby>化石<rt>かせき</rt></ruby>、<ruby>美<rt>うつく</rt></ruby>しい <ruby>絵画<rt>かいが</rt></ruby>が たくさん <ruby>展示<rt>てんじ</rt></ruby>されている ところだよ！',
+                workers: '<ruby>学芸員<rt>がくげいいん</rt></ruby>さん', tools: '<ruby>展示<rt>てんじ</rt></ruby>ケース、<ruby>説明板<rt>せつめいばん</rt></ruby>、<ruby>作品<rt>さくひん</rt></ruby>',
+                trivia: 'お<ruby>部屋<rt>へや</rt></ruby>の <ruby>温度<rt>おんど</rt></ruby>や <ruby>明<rt>あか</rt></ruby>るさを いつも ぴったりに <ruby>調節<rt>ちょうせつ</rt></ruby>して <ruby>作品<rt>さくひん</rt></ruby>を まもっているよ！',
+                mapSymbolType: 'canvas-museum',
+                image: encodeURI('./⑭博物館.jpg')
+            },
+            {
+                id: 'station', category: 'move', catLabel: '🚆 のりもの・<ruby>移動<rt>いどう</rt></ruby>',
+                icon: '🚉', bgGradient: 'from-amber-600 to-yellow-700',
+                title: '<ruby>駅<rt>えき</rt></ruby>', plainTitle: '駅（えき）',
+                subtitle: '<ruby>電車<rt>でんしゃ</rt></ruby>に のって <ruby>遠<rt>とお</rt></ruby>くへ <ruby>移動<rt>いどう</rt></ruby>する！',
+                desc: '<ruby>通勤<rt>つうきん</rt></ruby>や <ruby>通学<rt>つうがく</rt></ruby>、おでかけの ときに <ruby>電車<rt>でんしゃ</rt></ruby>に のる <ruby>場所<rt>ばしょ</rt></ruby>だよ！ICカードや <ruby>切符<rt>きっぷ</rt></ruby>を <ruby>改札機<rt>かいさつき</rt></ruby>にかざして <ruby>入<rt>はい</rt></ruby>るよ。',
+                workers: '<ruby>駅員<rt>えきいん</rt></ruby>さん、<ruby>運転士<rt>うんてんし</rt></ruby>さん、<ruby>車掌<rt>しゃしょう</rt></ruby>さん', tools: 'ICカード（Suica・PASMOなど）、<ruby>改札機<rt>かいさつき</rt></ruby>',
+                trivia: 'ホームにある <ruby>黄色<rt>きいろ</rt></ruby>い ブロック（<ruby>点字<rt>てんじ</rt></ruby>ブロック）は、<ruby>目<rt>め</rt></ruby>の<ruby>不自由<rt>ふじゆう</rt></ruby>な人が <ruby>安全<rt>あんぜん</rt></ruby>に <ruby>歩<rt>ある</rt></ruby>くための <ruby>大切<rt>たいせつ</rt></ruby>な <ruby>目印<rt>めじるし</rt></ruby>だよ！',
+                image: encodeURI('./㉑駅.jpg')
+            },
+            {
+                id: 'park', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '🛝', bgGradient: 'from-lime-600 to-green-700',
+                title: '<ruby>公園<rt>こうえん</rt></ruby>', plainTitle: '公園（こうえん）',
+                subtitle: '<ruby>自然<rt>しぜん</rt></ruby>と ふれあい <ruby>元気<rt>げんき</rt></ruby>に あそぶ！',
+                desc: '<ruby>遊具<rt>ゆうぐ</rt></ruby>で <ruby>遊<rt>あそ</rt></ruby>んだり、ウォーキングや スポーツが できる <ruby>広場<rt>ひろば</rt></ruby>だよ。',
+                workers: '<ruby>公園<rt>こうえん</rt></ruby>を そうじ・<ruby>管理<rt>かんり</rt></ruby>する <ruby>人<rt>ひと</rt></ruby>', tools: 'ブランコ、すべり<ruby>台<rt>だい</rt></ruby>、<ruby>砂場<rt>すなば</rt></ruby>',
+                trivia: '大きな <ruby>公園<rt>こうえん</rt></ruby>の ベンチには、<ruby>災害<rt>さいがい</rt></ruby>の ときに カマドに <ruby>変身<rt>へんしん</rt></ruby>するものも あるよ！',
+                image: encodeURI('./⑰公園.jpg')
+            },
+            {
+                id: 'kikan_sodan', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: DAYHOME_SVG, bgGradient: 'from-blue-600 to-teal-700',
+                title: '<ruby>地域<rt>ちいき</rt></ruby><ruby>活動<rt>かつどう</rt></ruby>ホーム', plainTitle: '地域活動ホーム（ちいきかつどうほーむ）',
+                subtitle: '<ruby>活動<rt>かつどう</rt></ruby>したり <ruby>相談<rt>そうだん</rt></ruby>したり、<ruby>地域<rt>ちいき</rt></ruby>の みんなと <ruby>交流<rt>こうりゅう</rt></ruby>できる！',
+                desc: '<ruby>障害<rt>しょうがい</rt></ruby>の ある <ruby>人<rt>ひと</rt></ruby>や その <ruby>家族<rt>かぞく</rt></ruby>が、<ruby>地域<rt>ちいき</rt></ruby>で <ruby>安心<rt>あんしん</rt></ruby>して くらせるように たすける ところだよ！<ruby>昼間<rt>ひるま</rt></ruby>に <ruby>通<rt>かよ</rt></ruby>って <ruby>活動<rt>かつどう</rt></ruby>したり、<ruby>地域<rt>ちいき</rt></ruby>の 人と <ruby>交流<rt>こうりゅう</rt></ruby>したり できるよ。この <ruby>中<rt>なか</rt></ruby>に <span class="text-pink-300 font-black"><ruby>基幹<rt>きかん</rt></ruby><ruby>相談<rt>そうだん</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センター</span>も あって、<ruby>仕事<rt>しごと</rt></ruby>や <ruby>生活<rt>せいかつ</rt></ruby>の なやみを <ruby>一緒<rt>いっしょ</rt></ruby>に <ruby>考<rt>かんが</rt></ruby>えて たすけてくれるよ！',
+                workers: '<ruby>職員<rt>しょくいん</rt></ruby>さん、<ruby>相談<rt>そうだん</rt></ruby><ruby>支援<rt>しえん</rt></ruby><ruby>専門員<rt>せんもんいん</rt></ruby>', tools: '<ruby>相談室<rt>そうだんしつ</rt></ruby>、<ruby>地域<rt>ちいき</rt></ruby><ruby>交流室<rt>こうりゅうしつ</rt></ruby>、<ruby>電話<rt>でんわ</rt></ruby>',
+                trivia: '<ruby>横浜市<rt>よこはまし</rt></ruby>の <ruby>各区<rt>かくく</rt></ruby>に あって、<ruby>困<rt>こま</rt></ruby>ったときに どうすれば いいか、<ruby>一人<rt>ひとり</rt></ruby>ひとりに ぴったりな サービスを <ruby>一緒<rt>いっしょ</rt></ruby>に さがしてくれるよ！',
+                examples: DAYHOME_EXAMPLES,
+                image: encodeURI('./⑤地域活動ホーム.jpg')
+            },
+            {
+                id: 'ryoiku_center', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: RYOIKU_SVG, bgGradient: 'from-violet-600 to-purple-700',
+                title: '<ruby>療育<rt>りょういく</rt></ruby>センター', plainTitle: '療育センター（りょういくせんたー）',
+                subtitle: 'からだや こころの <ruby>発達<rt>はったつ</rt></ruby>を <ruby>応援<rt>おうえん</rt></ruby>し、リハビリをする！',
+                desc: 'お<ruby>医者<rt>いしゃ</rt></ruby>さんや <ruby>専門<rt>せんもん</rt></ruby>の <ruby>先生<rt>せんせい</rt></ruby>が、からだや <ruby>言葉<rt>ことば</rt></ruby>の <ruby>訓練<rt>くんれん</rt></ruby>（リハビリ）を したり、<ruby>診察<rt>しんさつ</rt></ruby>や <ruby>相談<rt>そうだん</rt></ruby>に のって <ruby>体<rt>からだ</rt></ruby>の<ruby>発達<rt>はったつ</rt></ruby>を たすけてくれる ところだよ！',
+                workers: 'お<ruby>医者<rt>いしゃ</rt></ruby>さん、<ruby>理学<rt>りがく</rt></ruby><ruby>療法士<rt>りょうほうし</rt></ruby>・<ruby>作業<rt>さぎょう</rt></ruby><ruby>療法士<rt>りょうほうし</rt></ruby>・<ruby>言語<rt>げんご</rt></ruby><ruby>聴覚士<rt>ちょうかくし</rt></ruby>', tools: 'リハビリの <ruby>道具<rt>どうぐ</rt></ruby>、<ruby>診察室<rt>しんさつしつ</rt></ruby>、であい・そだちの <ruby>記録<rt>きろく</rt></ruby>',
+                trivia: '<ruby>横浜市<rt>よこはまし</rt></ruby>には <ruby>各区<rt>かくく</rt></ruby>や <ruby>地域<rt>ちいき</rt></ruby>に <ruby>療育<rt>りょういく</rt></ruby>センターが あって、たくさんの こどもたちが リハビリや <ruby>相談<rt>そうだん</rt></ruby>に<ruby>通<rt>かよ</rt></ruby>っているよ！',
+                image: encodeURI('./⑥療育センター.jpg')
+            },
+            {
+                id: 'chiku_center', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '🏘️', bgGradient: 'from-cyan-600 to-blue-700',
+                title: '<ruby>地区<rt>ちく</rt></ruby>センター', plainTitle: '地区センター（ちくせんたー）',
+                subtitle: 'まちの みんなが <ruby>集<rt>あつ</rt></ruby>まって スポーツや <ruby>学習<rt>がくしゅう</rt></ruby>を たのしむ！',
+                desc: 'まちの <ruby>集会所<rt>しゅうかいじょ</rt></ruby>だよ。<ruby>本<rt>ほん</rt></ruby>を <ruby>読<rt>よ</rt></ruby>んだり、<ruby>体育館<rt>たいいくかん</rt></ruby>で <ruby>運動<rt>うんどう</rt></ruby>したり、プレイルームで <ruby>遊<rt>あそ</rt></ruby>べるよ！',
+                workers: '<ruby>館長<rt>かんちょう</rt></ruby>さん、<ruby>受付<rt>うけつけ</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>', tools: '<ruby>図書<rt>としょ</rt></ruby>カード、<ruby>体育館<rt>たいいくかん</rt></ruby>、プレイルーム',
+                trivia: '<ruby>横浜市<rt>よこはまし</rt></ruby>には たくさんの <ruby>地区<rt>ちく</rt></ruby>センターが あって、<ruby>図書<rt>としょ</rt></ruby>カードで <ruby>本<rt>ほん</rt></ruby>を かりることも できるんだよ！',
+                image: encodeURI('./⑬地区センター.jpg')
+            },
+            {
+                id: 'global', category: 'learn', catLabel: '📚 まなぶ・あそぶ',
+                icon: '🌍', bgGradient: 'from-teal-600 to-cyan-700',
+                title: '<ruby>国際交流<rt>こくさいこうりゅう</rt></ruby>センター',
+                // 地図のボタンに出す名前（2行にそろえる／みじかくする）。くわしい画面には title がそのまま出る
+                mapTitle: '<ruby>国際交流<rt>こくさいこうりゅう</rt></ruby><br>センター', plainTitle: '国際交流センター（あーすプラザなど）',
+                subtitle: '<ruby>世界<rt>せかい</rt></ruby>の <ruby>文化<rt>ぶんか</rt></ruby>や くらしを <ruby>体験<rt>たいけん</rt></ruby>できる！',
+                desc: '<ruby>世界<rt>せかい</rt></ruby>じゅうの <ruby>国<rt>くに</rt></ruby>の <ruby>道具<rt>どうぐ</rt></ruby>や <ruby>衣装<rt>いしょう</rt></ruby>を <ruby>見<rt>み</rt></ruby>たり、いろいろな <ruby>国<rt>くに</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>と なかよくなれる <ruby>場所<rt>ばしょ</rt></ruby>だよ！',
+                workers: '<ruby>館員<rt>かんいん</rt></ruby>さん、<ruby>外国人<rt>がいこくじん</rt></ruby>スタッフ', tools: '<ruby>世界<rt>せかい</rt></ruby>の <ruby>衣装<rt>いしょう</rt></ruby>・<ruby>楽器<rt>がっき</rt></ruby>、<ruby>地球儀<rt>ちきゅうぎ</rt></ruby>',
+                trivia: 'いろいろな <ruby>国<rt>くに</rt></ruby>の <ruby>服<rt>ふく</rt></ruby>を<ruby>着<rt>き</rt></ruby>てみたり、<ruby>珍<rt>めずら</rt></ruby>しい <ruby>楽器<rt>がっき</rt></ruby>を <ruby>鳴<rt>な</rt></ruby>らして <ruby>遊<rt>あそ</rt></ruby>べる コーナーも あるんだよ！',
+                image: encodeURI('./⑮国際交流センター.jpg')
+            },
+            {
+                id: 'jido_sodan', category: 'safety', catLabel: '🛡️ <ruby>安全<rt>あんぜん</rt></ruby>を まもる',
+                icon: SOCIAL_WORKER_SVG, bgGradient: 'from-amber-600 to-rose-700',
+                title: '<ruby>児童<rt>じどう</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>', plainTitle: '児童相談所（じどうそうだんじょ）',
+                subtitle: '子どもたちの <ruby>安全<rt>あんぜん</rt></ruby>や <ruby>生活<rt>せいかつ</rt></ruby>を まもる！',
+                desc: '18<ruby>歳<rt>さい</rt></ruby>までの 子どものなやみを きいて、みんなが あんしんして くらせるように たすける ところだよ！',
+                workers: '<ruby>児童<rt>じどう</rt></ruby><ruby>福祉司<rt>ふくしし</rt></ruby>、<ruby>心理<rt>しんり</rt></ruby><ruby>判定員<rt>はんていいん</rt></ruby>', tools: '<ruby>面接室<rt>めんせつしつ</rt></ruby>、おもちゃ、<ruby>心理<rt>しんり</rt></ruby>テスト',
+                phone: '189番', phoneNote: '子ども・子育ての <ruby>相談<rt>そうだん</rt></ruby>！', trivia: '「<ruby>愛<rt>あい</rt></ruby>の<ruby>手帳<rt>てちょう</rt></ruby>」の <ruby>判定<rt>はんてい</rt></ruby>や <ruby>更新<rt>こうしん</rt></ruby>も 行っていて、子どもたちが <ruby>必要<rt>ひつよう</rt></ruby>な サポートを <ruby>受<rt>う</rt></ruby>けられるように しているよ！',
+                image: encodeURI('./③児童相談所.jpg')
+            },
+            {
+                id: 'shogai_kosei', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: DOCTOR_SVG, bgGradient: 'from-teal-600 to-emerald-800',
+                title: '<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>更生<rt>こうせい</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>', plainTitle: '障害者更生相談所（しょうがいしゃこうせいそうだんじょ）',
+                subtitle: '18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>の 人の <ruby>愛<rt>あい</rt></ruby>の<ruby>手帳<rt>てちょう</rt></ruby>や <ruby>福祉<rt>ふくし</rt></ruby>の <ruby>相談<rt>そうだん</rt></ruby>！',
+                desc: '18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>の <ruby>障害<rt>しょうがい</rt></ruby>のある 人が <ruby>安心<rt>あんしん</rt></ruby>して くらせるように、<ruby>専門<rt>せんもん</rt></ruby><ruby>的<rt>てき</rt></ruby>な <ruby>相談<rt>そうだん</rt></ruby>に のってくれる ところだよ！',
+                workers: '<ruby>判定員<rt>はんていいん</rt></ruby>さん、<ruby>相談員<rt>そうだんいん</rt></ruby>さん', tools: '<ruby>愛<rt>あい</rt></ruby>の<ruby>手帳<rt>てちょう</rt></ruby>、<ruby>相談室<rt>そうだんしつ</rt></ruby>、<ruby>判定<rt>はんてい</rt></ruby>テスト',
+                trivia: '18<ruby>歳<rt>さい</rt></ruby>までの 子どもは「<ruby>児童<rt>じどう</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>」、18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>に なると「<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>更生<rt>こうせい</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>」で <ruby>手帳<rt>てちょう</rt></ruby>の <ruby>判定<rt>はんてい</rt></ruby>を 行うんだよ！',
+                image: encodeURI('./④障害者更生相談所.jpg')
+            },
+            {
+                id: 'hokago_day', category: 'life', catLabel: '🏠 くらしを たすける',
+                icon: '🎒', bgGradient: 'from-amber-500 to-orange-600',
+                title: '<ruby>放課後<rt>ほうかご</rt></ruby><ruby>等<rt>とう</rt></ruby>デイサービス',
+                // 地図のボタンに出す名前（2行にそろえる／みじかくする）。くわしい画面には title がそのまま出る
+                mapTitle: '<ruby>放課後<rt>ほうかご</rt></ruby><ruby>等<rt>とう</rt></ruby><br>デイサービス', plainTitle: '放課後等デイサービス（ほうかごでいさーびす）',
+                subtitle: '<ruby>学校<rt>がっこう</rt></ruby>の あと、<ruby>仲間<rt>なかま</rt></ruby>と たのしく <ruby>過<rt>すご</rt></ruby>ごす！',
+                desc: '<ruby>学校<rt>がっこう</rt></ruby>が おわった あとや <ruby>休<rt>やす</rt></ruby>みの <ruby>日<rt>ひ</rt></ruby>に、お<ruby>友<rt>とも</rt></ruby><ruby>達<rt>だち</rt></ruby>と <ruby>一緒<rt>いっしょ</rt></ruby>に <ruby>宿題<rt>しゅくだい</rt></ruby>や <ruby>工作<rt>こうさく</rt></ruby>、あそびの <ruby>練習<rt>れんしゅう</rt></ruby>を する <ruby>場所<rt>ばしょ</rt></ruby>だよ！',
+                workers: '<ruby>児童<rt>じどう</rt></ruby><ruby>指導員<rt>しどういん</rt></ruby>さん、<ruby>保育士<rt>ほいくし</rt></ruby>さん', tools: 'おもちゃ、<ruby>工作<rt>こうさく</rt></ruby>の <ruby>道具<rt>どうぐ</rt></ruby>、<ruby>送迎<rt>そうげい</rt></ruby><ruby>車<rt>しゃ</rt></ruby>',
+                trivia: 'おうちや <ruby>学校<rt>がっこう</rt></ruby>まで <ruby>専用<rt>せんよう</rt></ruby>の <ruby>車<rt>くるま</rt></ruby>で <ruby>送<rt>おく</rt></ruby>り<ruby>迎<rt>むか</rt></ruby>えしてくれる デイサービスも たくさん あるよ！',
+                image: encodeURI('./⑦放課後等デイサービス.jpeg')
+            },
+            {
+                id: 'workplace', category: 'work', catLabel: '🤝 はたらく・<ruby>社会<rt>しゃかい</rt></ruby>',
+                icon: '🤝', bgGradient: 'from-indigo-600 to-blue-800',
+                title: '<ruby>作業所<rt>さぎょうしょ</rt></ruby>・<ruby>就労<rt>しゅうろう</rt></ruby><ruby>支援<rt>しえん</rt></ruby><ruby>事業所<rt>じぎょうしょ</rt></ruby>', plainTitle: '作業所・就労支援事業所（さぎょうしょ・しゅうろうしえんじぎょうしょ）',
+                subtitle: '<ruby>仲間<rt>なかま</rt></ruby>と いっしょに お<ruby>仕事<rt>しごと</rt></ruby>や <ruby>生活<rt>せいかつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>をして <ruby>活躍<rt>かつやく</rt></ruby>する！',
+                desc: '<ruby>学校<rt>がっこう</rt></ruby>を <ruby>卒業<rt>そつぎょう</rt></ruby>した あと、<ruby>自分<rt>じぶん</rt></ruby>に <ruby>合<rt>あ</rt></ruby>った スタイルで お<ruby>仕事<rt>しごと</rt></ruby>や <ruby>生活<rt>せいかつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>をする <ruby>場所<rt>ばしょ</rt></ruby>だよ！<br><br><span class="text-amber-300 font-black">【<ruby>主<rt>おも</rt></ruby>な サービスと <ruby>役割<rt>やくわり</rt></ruby>】</span><br>・<b><ruby>就労<rt>しゅうろう</rt></ruby><ruby>継続<rt>けいぞく</rt></ruby><ruby>支援<rt>しえん</rt></ruby>：</b>パン<ruby>作<rt>づく</rt></ruby>りや<ruby>清掃<rt>せいそう</rt></ruby>などのお<ruby>仕事<rt>しごと</rt></ruby>をして <ruby>給料<rt>きゅうりょう</rt></ruby>や <ruby>工賃<rt>こうちん</rt></ruby>を もらうよ！<br>・<b><ruby>就労<rt>しゅうろう</rt></ruby><ruby>移行<rt>いこう</rt></ruby><ruby>支援<rt>しえん</rt></ruby>：</b><ruby>会社<rt>かいしゃ</rt></ruby>で <ruby>働<rt>はたら</rt></ruby>くための パソコン<ruby>練習<rt>れんしゅう</rt></ruby>や <ruby>面接<rt>めんせつ</rt></ruby>の <ruby>準備<rt>じゅんび</rt></ruby>をするよ！<br>・<b><ruby>生活<rt>せいかつ</rt></ruby><ruby>介護<rt>かいご</rt></ruby>：</b>サポートを <ruby>受<rt>う</rt></ruby>けながら、<ruby>創作<rt>そうさく</rt></ruby><ruby>活動<rt>かつどう</rt></ruby>や <ruby>運動<rt>うんどう</rt></ruby>をするよ！<br>・<b><ruby>自立<rt>じりつ</rt></ruby><ruby>訓練<rt>くんれん</rt></ruby>：</b><ruby>買<rt>か</rt></ruby>い<ruby>物<rt>もの</rt></ruby>、<ruby>電車<rt>でんしゃ</rt></ruby>に<ruby>乗<rt>の</rt></ruby>る<ruby>練習<rt>れんしゅう</rt></ruby>など <ruby>一人<rt>ひとり</rt></ruby>で <ruby>生活<rt>せいかつ</rt></ruby>するための サポートを<ruby>受<rt>う</rt></ruby>けるよ！',
+                workers: '<ruby>利用者<rt>りようしゃ</rt></ruby>さん、<ruby>指導員<rt>しどういん</rt></ruby>さん、<ruby>生活<rt>せいかつ</rt></ruby><ruby>支援員<rt>しえんいん</rt></ruby>さん', tools: '<ruby>作業着<rt>さぎょうぎ</rt></ruby>、お<ruby>仕事<rt>しごと</rt></ruby>の <ruby>道具<rt>どうぐ</rt></ruby>、タイムカード',
+                trivia: '<ruby>作業所<rt>さぎょうしょ</rt></ruby>で<ruby>作<rt>つく</rt></ruby>った <ruby>手作<rt>てづく</rt></ruby>りパンやクッキーは、まちの イベントでも <ruby>大人気<rt>だいにんき</rt></ruby>なんだよ！',
+                image: encodeURI('./⑱作業所.jpg')
+            },
+            {
+                id: 'shogai_shuro', category: 'work', catLabel: '🤝 はたらく・<ruby>社会<rt>しゃかい</rt></ruby>',
+                icon: '💼', bgGradient: 'from-sky-600 to-indigo-800',
+                title: '<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>就労<rt>しゅうろう</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センター', plainTitle: '障害者就労支援センター（しょうがいしゃしゅうろうしえんせんたー）',
+                subtitle: 'お<ruby>仕事<rt>しごと</rt></ruby>を <ruby>探<rt>さが</rt></ruby>したり <ruby>続<rt>つづ</rt></ruby>けたりする <ruby>相談<rt>そうだん</rt></ruby>が できる！',
+                desc: '<ruby>働<rt>はたら</rt></ruby>きたい <ruby>障害<rt>しょうがい</rt></ruby>のある <ruby>人<rt>ひと</rt></ruby>が、<ruby>自分<rt>じぶん</rt></ruby>に <ruby>合<rt>あ</rt></ruby>った お<ruby>仕事<rt>しごと</rt></ruby>を<ruby>見<rt>み</rt></ruby>つけたり、<ruby>安心<rt>あんしん</rt></ruby>して <ruby>働<rt>はたら</rt></ruby>き<ruby>続<rt>つづ</rt></ruby>けられるように <ruby>相談<rt>そうだん</rt></ruby>や <ruby>練習<rt>れんしゅう</rt></ruby>の サポートをしてくれる ところだよ！',
+                workers: '<ruby>就労<rt>しゅうろう</rt></ruby><ruby>支援員<rt>しえんいん</rt></ruby>さん、ジョブコーチ', tools: '<ruby>相談室<rt>そうだんしつ</rt></ruby>、<ruby>面接<rt>めんせつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>ツール、お<ruby>仕事<rt>しごと</rt></ruby>の <ruby>案内<rt>あんない</rt></ruby>',
+                trivia: 'お<ruby>仕事<rt>しごと</rt></ruby>の <ruby>準備<rt>じゅんび</rt></ruby>だけでなく、<ruby>働<rt>はたら</rt></ruby>き<ruby>始<rt>はじ</rt></ruby>めてからの なやみも <ruby>一緒<rt>いっしょ</rt></ruby>に <ruby>考<rt>かんが</rt></ruby>えて サポートしてくれるんだよ！',
+                image: encodeURI('./⑲就労支援センター.jpg')
+            },
+            {
+                id: 'hellowork', category: 'work', catLabel: '🤝 はたらく・<ruby>社会<rt>しゃかい</rt></ruby>',
+                icon: HELLOWORK_SVG, bgGradient: 'from-blue-600 to-cyan-800',
+                title: 'ハローワーク（<ruby>公共<rt>こうきょう</rt></ruby><ruby>職業<rt>しょくぎょう</rt></ruby><ruby>安定所<rt>あんていしょ</rt></ruby>）',
+                // 地図のボタンに出す名前（2行にそろえる／みじかくする）。くわしい画面には title がそのまま出る
+                mapTitle: 'ハローワーク', plainTitle: 'ハローワーク（公共職業安定所）',
+                subtitle: '<ruby>仕事<rt>しごと</rt></ruby>を <ruby>探<rt>さが</rt></ruby>している <ruby>人<rt>ひと</rt></ruby>と <ruby>会社<rt>かいしゃ</rt></ruby>を つなぐ！',
+                desc: '<ruby>国<rt>くに</rt></ruby>が <ruby>運営<rt>うんえい</rt></ruby>している、お<ruby>仕事<rt>しごと</rt></ruby><ruby>探<rt>さが</rt></ruby>しの <ruby>場所<rt>ばしょ</rt></ruby>だよ！いろいろな <ruby>会社<rt>かいしゃ</rt></ruby>の <ruby>求人<rt>きゅうじん</rt></ruby><ruby>情報<rt>じょうほう</rt></ruby>を <ruby>見<rt>み</rt></ruby>たり、<ruby>相談<rt>そうだん</rt></ruby>が できるよ。',
+                workers: '<ruby>相談員<rt>そうだんいん</rt></ruby>さん、<ruby>窓口<rt>まどぐち</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>', tools: '<ruby>検索<rt>けんさく</rt></ruby><ruby>用<rt>よう</rt></ruby>パソコン、<ruby>求人票<rt>きゅうじんひょう</rt></ruby>',
+                trivia: 'ハローワークという <ruby>名前<rt>なまえ</rt></ruby>は、<ruby>一般<rt>いっぱん</rt></ruby><ruby>公募<rt>こうぼ</rt></ruby>で <ruby>選<rt>えら</rt></ruby>ばれた <ruby>愛称<rt>あいしょう</rt></ruby>なんだよ！',
+                image: encodeURI('./⑳ハローワーク.jpg')
+            },
+            {
+                id: 'supermarket', category: 'buy', catLabel: '🛒 <ruby>買<rt>か</rt></ruby>いものを する',
+                icon: '🛒', bgGradient: 'from-emerald-500 to-green-700',
+                title: 'スーパーマーケット',
+                shops: SHOPS.supermarket, plainTitle: 'スーパーマーケット',
+                subtitle: '<ruby>野菜<rt>やさい</rt></ruby>や お<ruby>肉<rt>にく</rt></ruby>、ごはんの <ruby>材料<rt>ざいりょう</rt></ruby>を <ruby>買<rt>か</rt></ruby>う！',
+                desc: '<ruby>食<rt>た</rt></ruby>べ<ruby>物<rt>もの</rt></ruby>や <ruby>日用品<rt>にちようひん</rt></ruby>が たくさん <ruby>売<rt>う</rt></ruby>っているよ。レジでお<ruby>金<rt>かね</rt></ruby>を はらうよ！',
+                workers: '<ruby>店員<rt>てんいん</rt></ruby>さん、レジの <ruby>人<rt>ひと</rt></ruby>', tools: '<ruby>買<rt>か</rt></ruby>い<ruby>物<rt>もの</rt></ruby>カゴ、ショッピングカート、レジスター',
+                trivia: 'お<ruby>店<rt>みせ</rt></ruby>の <ruby>奥<rt>おく</rt></ruby>の ほうに <ruby>牛乳<rt>ぎゅうにゅう</rt></ruby>や お<ruby>肉<rt>にく</rt></ruby>が あるのは、大きな <ruby>冷蔵庫<rt>れいぞうこ</rt></ruby>が うしろに あるからなんだよ！',
+                image: encodeURI('./㉒スーパー.jpg')
+            },
+            {
+                id: 'convenience', category: 'buy', catLabel: '🛒 <ruby>買<rt>か</rt></ruby>いものを する',
+                icon: '🏪', bgGradient: 'from-teal-500 to-cyan-700',
+                title: 'コンビニ',
+                shops: SHOPS.convenience,
+                shopsTitle: 'おもな お<ruby>店<rt>みせ</rt></ruby>',   // コンビニは全国チェーンなので「横浜市南部の」は付けない plainTitle: 'コンビニエンスストア',
+                subtitle: '24<ruby>時間<rt>じかん</rt></ruby> いつでも お<ruby>買<rt>か</rt></ruby>い<ruby>物<rt>もの</rt></ruby>が できる！',
+                desc: 'おにぎりや お<ruby>弁当<rt>べんとう</rt></ruby>を <ruby>買<rt>か</rt></ruby>ったり、<ruby>荷物<rt>にもつ</rt></ruby>を <ruby>送<rt>おく</rt></ruby>ったり できる <ruby>便利<rt>べんり</rt></ruby>な お<ruby>店<rt>みせ</rt></ruby>だよ！',
+                workers: '<ruby>店長<rt>てんちょう</rt></ruby>さん、<ruby>店員<rt>てんいん</rt></ruby>さん', tools: 'セルフレジ、ATM、<ruby>公共<rt>こうきょう</rt></ruby><ruby>料金<rt>りょうきん</rt></ruby><ruby>振込<rt>ふりこみ</rt></ruby><ruby>用紙<rt>ようし</rt></ruby>',
+                trivia: 'コンビニの レジは、おにぎりを <ruby>温<rt>あたた</rt></ruby>めたり、<ruby>電子<rt>でんし</rt></ruby>マネーを チャージしたり、いろいろな サービスができる すごい <ruby>機械<rt>きかい</rt></ruby>なんだよ！',
+                image: encodeURI('./㉕コンビニ.jpg')
+            },
+            {
+                id: 'drugstore', category: 'buy', catLabel: '🛒 <ruby>買<rt>か</rt></ruby>いものを する',
+                icon: '💊', bgGradient: 'from-sky-500 to-teal-700',
+                title: '<ruby>薬局<rt>やっきょく</rt></ruby>・ドラッグストア',
+                // 地図のボタンに出す名前（2行にそろえる／みじかくする）。くわしい画面には title がそのまま出る
+                mapTitle: '<ruby>薬局<rt>やっきょく</rt></ruby>・<br>ドラッグストア',
+                shops: SHOPS.drugstore, plainTitle: '薬局・ドラッグストア（やっきょく）',
+                subtitle: 'お<ruby>薬<rt>くすり</rt></ruby>や シャンプー、<ruby>日用品<rt>にちようひん</rt></ruby>を <ruby>買<rt>か</rt></ruby>う！',
+                desc: '<ruby>病院<rt>びょういん</rt></ruby>の お<ruby>薬<rt>くすり</rt></ruby>を もらったり、<ruby>風邪薬<rt>かぜぐすり</rt></ruby>や ティッシュなどの <ruby>生活用品<rt>せいかつようひん</rt></ruby>を<ruby>買<rt>か</rt></ruby>う お<ruby>店<rt>みせ</rt></ruby>だよ！',
+                workers: '<ruby>薬剤師<rt>やくざいし</rt></ruby>さん、<ruby>店員<rt>てんいん</rt></ruby>さん', tools: '<ruby>処方箋<rt>しょほうせん</rt></ruby>、<ruby>薬袋<rt>くすりぶくろ</rt></ruby>、お<ruby>薬<rt>くすり</rt></ruby><ruby>手帳<rt>てちょう</rt></ruby>',
+                trivia: 'お<ruby>薬<rt>くすり</rt></ruby><ruby>手帳<rt>てちょう</rt></ruby>を <ruby>見<rt>み</rt></ruby>せると、これまで のんだ <ruby>薬<rt>くすり</rt></ruby>の <ruby>記録<rt>きろく</rt></ruby>が わかり、からだに <ruby>合<rt>あ</rt></ruby>わない <ruby>薬<rt>くすり</rt></ruby>を <ruby>防<rt>ふせ</rt></ruby>ぐことができるよ！',
+                image: encodeURI('./㉓薬局.jpg')
+            },
+            {
+                id: 'homecenter', category: 'buy', catLabel: '🛒 <ruby>買<rt>か</rt></ruby>いものを する',
+                icon: '🛠️', bgGradient: 'from-orange-600 to-amber-700',
+                title: 'ホームセンター',
+                shops: SHOPS.homecenter, plainTitle: 'ホームセンター',
+                subtitle: 'DIY・<ruby>道具<rt>どうぐ</rt></ruby>・<ruby>園芸<rt>えんげい</rt></ruby><ruby>用品<rt>ようひん</rt></ruby>が なんでも <ruby>揃<rt>そろ</rt></ruby>う！',
+                desc: '<ruby>大工<rt>だいく</rt></ruby>さんの <ruby>道具<rt>どうぐ</rt></ruby>や、お<ruby>庭<rt>にわ</rt></ruby>の お<ruby>花<rt>はな</rt></ruby>・<ruby>野菜<rt>やさい</rt></ruby>の <ruby>種<rt>たね</rt></ruby>など、大きなお<ruby>買<rt>か</rt></ruby>い<ruby>物<rt>もの</rt></ruby>ができる とても <ruby>広<rt>ひろ</rt></ruby>い お<ruby>店<rt>みせ</rt></ruby>だよ！',
+                workers: '<ruby>店員<rt>てんいん</rt></ruby>さん', tools: '大きなカート、<ruby>工具<rt>こうぐ</rt></ruby>、お<ruby>花<rt>はな</rt></ruby>や <ruby>土<rt>つち</rt></ruby>',
+                trivia: '大きな <ruby>木<rt>き</rt></ruby>の<ruby>板<rt>いた</rt></ruby>（<ruby>木材<rt>もくざい</rt></ruby>）を <ruby>買<rt>か</rt></ruby>うと、お<ruby>店<rt>みせ</rt></ruby>で <ruby>好<rt>す</rt></ruby>きな <ruby>長<rt>なが</rt></ruby>さに <ruby>機械<rt>きかい</rt></ruby>で <ruby>切<rt>き</rt></ruby>ってくれる サービスも あるよ！',
+                image: encodeURI('./㉔ホームセンター.png')
+            }
+        ];
+
+        // === はかせクイズ：26施設ぶんの問題（ここから毎回ランダムに QUIZ_COUNT 問が出ます） ===
+        // 問題を足したいとき：下の { q: ..., options: [...], correct: 正解の番号(0から数える), exp: ... }, を1行コピーして書きかえます
+        const QUIZ_COUNT = 5;
+        const QUIZ_POOL = [
+            // 1 警察署
+            { q: '<ruby>事件<rt>じけん</rt></ruby>や <ruby>事故<rt>じこ</rt></ruby>の とき 110<ruby>番<rt>ばん</rt></ruby>で <ruby>来<rt>き</rt></ruby>てくれて、パトカーや <ruby>白バイ<rt>しろばい</rt></ruby>で まちを まもって くれるのは どこかな？', options: ['警察署（けいさつしょ）', '図書館（としょかん）', 'コンビニ'], correct: 0, exp: 'せいかい！<ruby>警察署<rt>けいさつしょ</rt></ruby>の <ruby>警察官<rt>けいさつかん</rt></ruby>さんが、まちの <ruby>安全<rt>あんぜん</rt></ruby>を まもってくれるよ！' },
+            // 2 消防署
+            { q: '<ruby>火事<rt>かじ</rt></ruby>や <ruby>急<rt>きゅう</rt></ruby>な <ruby>怪我<rt>けが</rt></ruby>の ときに、119<ruby>番<rt>ばん</rt></ruby>で <ruby>駆<rt>か</rt></ruby>けつけてくれるのは どこかな？', options: ['警察署（けいさつしょ）', '消防署（しょうぼうしょ）', '図書館（としょかん）'], correct: 1, exp: 'せいかい！<ruby>消防署<rt>しょうぼうしょ</rt></ruby>の <ruby>消防士<rt>しょうぼうし</rt></ruby>さんが すぐに <ruby>来<rt>き</rt></ruby>てくれるよ！' },
+            // 3 児童相談所
+            { q: '子どもたちの <ruby>安全<rt>あんぜん</rt></ruby>を まもり、<ruby>困<rt>こま</rt></ruby>ったときに 「189（いちはやく）」の <ruby>電話番号<rt>でんわばんごう</rt></ruby>で <ruby>相談<rt>そうだん</rt></ruby>できる <ruby>施設<rt>しせつ</rt></ruby>は どこかな？', options: ['児童相談所（じどうそうだんじょ）', '交番（こうばん）', '病院（びょういん）'], correct: 0, exp: 'せいかい！<ruby>児童相談所<rt>じどうそうだんじょ</rt></ruby>だよ！189<ruby>番<rt>ばん</rt></ruby>で 子どもの SOSや <ruby>相談<rt>そうだん</rt></ruby>を うけつけているよ。' },
+            // 4 障害者更生相談所
+            { q: '18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>の 人の <ruby>愛<rt>あい</rt></ruby>の<ruby>手帳<rt>てちょう</rt></ruby>の <ruby>判定<rt>はんてい</rt></ruby>や、<ruby>福祉<rt>ふくし</rt></ruby>の <ruby>相談<rt>そうだん</rt></ruby>を する ところは どこかな？', options: ['児童相談所（じどうそうだんじょ）', '障害者更生相談所（しょうがいしゃこうせいそうだんじょ）', 'スーパーマーケット'], correct: 1, exp: 'せいかい！18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>に なると <ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>更生<rt>こうせい</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>で <ruby>手帳<rt>てちょう</rt></ruby>の <ruby>判定<rt>はんてい</rt></ruby>を するよ！' },
+            // 5 基幹相談支援センター
+            { q: '<ruby>生活<rt>せいかつ</rt></ruby>の なやみや <ruby>福祉<rt>ふくし</rt></ruby>の ことを、<ruby>障害<rt>しょうがい</rt></ruby>の ある 人や その <ruby>家族<rt>かぞく</rt></ruby>が なんでも <ruby>相談<rt>そうだん</rt></ruby>できる ところは どこかな？', options: ['ホームセンター', '駅（えき）', '地域活動ホーム（ちいきかつどうほーむ）'], correct: 2, exp: 'せいかい！<ruby>地域<rt>ちいき</rt></ruby><ruby>活動<rt>かつどう</rt></ruby>ホームだよ！この <ruby>中<rt>なか</rt></ruby>に ある <ruby>基幹<rt>きかん</rt></ruby><ruby>相談<rt>そうだん</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センターで、なんでも <ruby>相談<rt>そうだん</rt></ruby>できるよ。' },
+            // 6 療育センター
+            { q: 'お<ruby>医者<rt>いしゃ</rt></ruby>さんや <ruby>専門<rt>せんもん</rt></ruby>の <ruby>先生<rt>せんせい</rt></ruby>と、からだや <ruby>言葉<rt>ことば</rt></ruby>の リハビリ（<ruby>訓練<rt>くんれん</rt></ruby>）を する ところは どこかな？', options: ['ハローワーク', '療育センター（りょういくせんたー）', '図書館（としょかん）'], correct: 1, exp: 'せいかい！<ruby>療育<rt>りょういく</rt></ruby>センターだよ！リハビリや <ruby>相談<rt>そうだん</rt></ruby>で、からだや こころの <ruby>発達<rt>はったつ</rt></ruby>を <ruby>応援<rt>おうえん</rt></ruby>してくれるよ。' },
+            // 7 放課後等デイサービス
+            { q: '<ruby>学校<rt>がっこう</rt></ruby>が おわった あとに、お<ruby>友達<rt>ともだち</rt></ruby>と <ruby>工作<rt>こうさく</rt></ruby>や あそびを して たのしく <ruby>過<rt>す</rt></ruby>ごす ところは どこかな？', options: ['消防署（しょうぼうしょ）', '郵便局（ゆうびんきょく）', '放課後等デイサービス（ほうかごでいさーびす）'], correct: 2, exp: 'せいかい！<ruby>放課後<rt>ほうかご</rt></ruby><ruby>等<rt>とう</rt></ruby>デイサービスだよ！<ruby>送迎<rt>そうげい</rt></ruby><ruby>車<rt>しゃ</rt></ruby>で むかえに きてくれる ところも あるよ。' },
+            // 8 区役所・市役所
+            { q: 'まちの <ruby>手続<rt>てつづ</rt></ruby>きや <ruby>相談<rt>そうだん</rt></ruby>を して、みんなが <ruby>住<rt>す</rt></ruby>みやすい まちに する お<ruby>仕事<rt>しごと</rt></ruby>を している ところは どこかな？', options: ['区役所・市役所（くやくしょ・しやくしょ）', '駅（えき）', '薬局（やっきょく）'], correct: 0, exp: 'せいかい！<ruby>区役所<rt>くやくしょ</rt></ruby>や <ruby>市役所<rt>しやくしょ</rt></ruby>だよ！マイナンバーカードの <ruby>手続<rt>てつづ</rt></ruby>きなども できるよ。' },
+            // 9 病院
+            { q: '<ruby>体<rt>からだ</rt></ruby>が <ruby>痛<rt>いた</rt></ruby>いときや <ruby>風邪<rt>かぜ</rt></ruby>を ひいたときに、お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>診<rt>み</rt></ruby>てもらう ところは どこかな？', options: ['公園（こうえん）', '病院（びょういん）', 'スーパーマーケット'], correct: 1, exp: 'せいかい！<ruby>病院<rt>びょういん</rt></ruby>だよ！<ruby>診察券<rt>しんさつけん</rt></ruby>を <ruby>持<rt>も</rt></ruby>って いくんだよ。' },
+            // 10 病院（精神科）
+            { q: 'こころが <ruby>疲<rt>つか</rt></ruby>れたり <ruby>不安<rt>ふあん</rt></ruby>に なったときに、お<ruby>医者<rt>いしゃ</rt></ruby>さんや カウンセラーに <ruby>相談<rt>そうだん</rt></ruby>できる ところは どこかな？', options: ['博物館（はくぶつかん）', 'コンビニ', '病院（精神科）（びょういん せいしんか）'], correct: 2, exp: 'せいかい！<ruby>精神科<rt>せいしんか</rt></ruby>だよ！からだの <ruby>風邪<rt>かぜ</rt></ruby>と おなじで、こころが つかれたら <ruby>相談<rt>そうだん</rt></ruby>して いいんだよ。' },
+            // 11 郵便局
+            { q: '<ruby>手紙<rt>てがみ</rt></ruby>や <ruby>小包<rt>こづつみ</rt></ruby>を <ruby>全国<rt>ぜんこく</rt></ruby>へ <ruby>届<rt>とど</rt></ruby>けてくれる、赤い バイクの <ruby>配達員<rt>はいたついん</rt></ruby>さんが いる ところは どこかな？', options: ['消防署（しょうぼうしょ）', '郵便局（ゆうびんきょく）', '学校（がっこう）'], correct: 1, exp: 'せいかい！<ruby>郵便局<rt>ゆうびんきょく</rt></ruby>だよ！ポストに <ruby>入<rt>い</rt></ruby>れた <ruby>手紙<rt>てがみ</rt></ruby>を <ruby>届<rt>とど</rt></ruby>けてくれるよ。' },
+            // 12 学校
+            { q: 'お<ruby>友達<rt>ともだち</rt></ruby>と いっしょに <ruby>勉強<rt>べんきょう</rt></ruby>や <ruby>行事<rt>ぎょうじ</rt></ruby>を たのしむ、<ruby>先生<rt>せんせい</rt></ruby>が いる ところは どこかな？', options: ['駅（えき）', 'ハローワーク', '学校（がっこう）'], correct: 2, exp: 'せいかい！<ruby>学校<rt>がっこう</rt></ruby>だよ！<ruby>大<rt>おお</rt></ruby>きな <ruby>地震<rt>じしん</rt></ruby>の ときは <ruby>避難<rt>ひなん</rt></ruby>する <ruby>場所<rt>ばしょ</rt></ruby>にも なるよ。' },
+            // 13 地区センター
+            { q: '<ruby>体育館<rt>たいいくかん</rt></ruby>や プレイルームが あって、まちの みんなが <ruby>集<rt>あつ</rt></ruby>まって <ruby>運動<rt>うんどう</rt></ruby>したり <ruby>本<rt>ほん</rt></ruby>を <ruby>読<rt>よ</rt></ruby>んだり できる ところは どこかな？', options: ['地区センター（ちくせんたー）', '警察署（けいさつしょ）', '薬局（やっきょく）'], correct: 0, exp: 'せいかい！<ruby>地区<rt>ちく</rt></ruby>センターだよ！まちの <ruby>集会所<rt>しゅうかいじょ</rt></ruby>で、<ruby>図書<rt>としょ</rt></ruby>カードで <ruby>本<rt>ほん</rt></ruby>も <ruby>借<rt>か</rt></ruby>りられるよ。' },
+            // 14 博物館・美術館
+            { q: '<ruby>恐竜<rt>きょうりゅう</rt></ruby>の <ruby>化石<rt>かせき</rt></ruby>や <ruby>昔<rt>むかし</rt></ruby>の <ruby>道具<rt>どうぐ</rt></ruby>、<ruby>素敵<rt>すてき</rt></ruby>な <ruby>絵<rt>え</rt></ruby>を <ruby>見<rt>み</rt></ruby>ることが できる ところは どこかな？', options: ['スーパーマーケット', '博物館・美術館（はくぶつかん・びじゅつかん）', '消防署（しょうぼうしょ）'], correct: 1, exp: 'せいかい！<ruby>博物館<rt>はくぶつかん</rt></ruby>や <ruby>美術館<rt>びじゅつかん</rt></ruby>だよ！<ruby>作品<rt>さくひん</rt></ruby>は さわらずに <ruby>静<rt>しず</rt></ruby>かに <ruby>見<rt>み</rt></ruby>ようね。' },
+            // 15 国際交流センター
+            { q: '<ruby>世界<rt>せかい</rt></ruby>の <ruby>国<rt>くに</rt></ruby>の <ruby>衣装<rt>いしょう</rt></ruby>や <ruby>楽器<rt>がっき</rt></ruby>を <ruby>体験<rt>たいけん</rt></ruby>して、いろいろな <ruby>国<rt>くに</rt></ruby>の 人と なかよくなれる ところは どこかな？', options: ['郵便局（ゆうびんきょく）', 'ホームセンター', '国際交流センター（あーすぷらざなど）'], correct: 2, exp: 'せいかい！<ruby>国際<rt>こくさい</rt></ruby><ruby>交流<rt>こうりゅう</rt></ruby>センターだよ！<ruby>世界<rt>せかい</rt></ruby>の <ruby>服<rt>ふく</rt></ruby>を <ruby>着<rt>き</rt></ruby>てみる コーナーも あるよ。' },
+            // 16 図書館
+            { q: '<ruby>絵本<rt>えほん</rt></ruby>や <ruby>図鑑<rt>ずかん</rt></ruby>を <ruby>無料<rt>むりょう</rt></ruby>で <ruby>借<rt>か</rt></ruby>りられて、<ruby>貸出<rt>かしだし</rt></ruby>カードを つかう ところは どこかな？', options: ['消防署（しょうぼうしょ）', '図書館（としょかん）', 'コンビニ'], correct: 1, exp: 'せいかい！<ruby>図書館<rt>としょかん</rt></ruby>だよ！<ruby>静<rt>しず</rt></ruby>かに <ruby>本<rt>ほん</rt></ruby>を <ruby>読<rt>よ</rt></ruby>む <ruby>場所<rt>ばしょ</rt></ruby>だよ。' },
+            // 17 公園
+            { q: 'ブランコや すべり<ruby>台<rt>だい</rt></ruby>で あそんだり、ウォーキングや スポーツを したり できる ひろばは どこかな？', options: ['病院（びょういん）', '郵便局（ゆうびんきょく）', '公園（こうえん）'], correct: 2, exp: 'せいかい！<ruby>公園<rt>こうえん</rt></ruby>だよ！<ruby>自然<rt>しぜん</rt></ruby>と ふれあって <ruby>元気<rt>げんき</rt></ruby>に あそべるよ。' },
+            // 18 作業所・就労支援事業所
+            { q: '<ruby>学校<rt>がっこう</rt></ruby>を <ruby>卒業<rt>そつぎょう</rt></ruby>した あと、<ruby>仲間<rt>なかま</rt></ruby>と いっしょに パン<ruby>作<rt>づく</rt></ruby>りや <ruby>清掃<rt>せいそう</rt></ruby>、<ruby>生活<rt>せいかつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>などを する <ruby>場所<rt>ばしょ</rt></ruby>は どこかな？', options: ['作業所・就労支援事業所', '消防署', '公園'], correct: 0, exp: 'せいかい！<ruby>作業所<rt>さぎょうしょ</rt></ruby>だよ！<ruby>得意<rt>とくい</rt></ruby>なお<ruby>仕事<rt>しごと</rt></ruby>や<ruby>自分<rt>じぶん</rt></ruby>に<ruby>合<rt>あ</rt></ruby>った<ruby>練習<rt>れんしゅう</rt></ruby>をして<ruby>活躍<rt>かつやく</rt></ruby>する<ruby>場所<rt>ばしょ</rt></ruby>だよ。' },
+            // 19 障害者就労支援センター
+            { q: '<ruby>働<rt>はたら</rt></ruby>きたい 人が、じぶんに あった お<ruby>仕事<rt>しごと</rt></ruby>を みつけたり、ジョブコーチと <ruby>面接<rt>めんせつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>を したり できる ところは どこかな？', options: ['図書館（としょかん）', '障害者就労支援センター（しょうがいしゃしゅうろうしえんせんたー）', '駅（えき）'], correct: 1, exp: 'せいかい！<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>就労<rt>しゅうろう</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センターだよ！<ruby>働<rt>はたら</rt></ruby>きはじめた あとの なやみも <ruby>相談<rt>そうだん</rt></ruby>できるよ。' },
+            // 20 ハローワーク
+            { q: '<ruby>国<rt>くに</rt></ruby>が <ruby>運営<rt>うんえい</rt></ruby>していて、<ruby>求人票<rt>きゅうじんひょう</rt></ruby>を <ruby>見<rt>み</rt></ruby>て お<ruby>仕事<rt>しごと</rt></ruby>を <ruby>探<rt>さが</rt></ruby>せる ところは どこかな？', options: ['公園（こうえん）', '病院（びょういん）', 'ハローワーク（こうきょうしょくぎょうあんていじょ）'], correct: 2, exp: 'せいかい！ハローワークだよ！いろいろな <ruby>会社<rt>かいしゃ</rt></ruby>の お<ruby>仕事<rt>しごと</rt></ruby>の <ruby>情報<rt>じょうほう</rt></ruby>が あって、<ruby>相談<rt>そうだん</rt></ruby>も できるよ。' },
+            // 21 駅
+            { q: '<ruby>電車<rt>でんしゃ</rt></ruby>に のるために、ICカード（Suicaなど）や <ruby>切符<rt>きっぷ</rt></ruby>を <ruby>改札機<rt>かいさつき</rt></ruby>にかざして <ruby>入<rt>はい</rt></ruby>る <ruby>施設<rt>しせつ</rt></ruby>は どこかな？', options: ['駅（えき）', '郵便局（ゆうびんきょく）', '公園（こうえん）'], correct: 0, exp: 'せいかい！<ruby>駅<rt>えき</rt></ruby>だよ！<ruby>改札<rt>かいさつ</rt></ruby>を<ruby>通<rt>とお</rt></ruby>って ホームへ <ruby>向<rt>む</rt></ruby>かうよ。' },
+            // 22 スーパーマーケット
+            { q: '<ruby>野菜<rt>やさい</rt></ruby>やお<ruby>肉<rt>にく</rt></ruby>、ごはんの<ruby>材料<rt>ざいりょう</rt></ruby>などを <ruby>買<rt>か</rt></ruby>ったり、<ruby>買<rt>か</rt></ruby>い<ruby>物<rt>もの</rt></ruby>カゴや エコバッグを つかう お<ruby>店<rt>みせ</rt></ruby>は どこかな？', options: ['消防署（しょうぼうしょ）', 'スーパーマーケット', '図書館（としょかん）'], correct: 1, exp: 'せいかい！スーパーマーケットだよ！レジでお<ruby>金<rt>かね</rt></ruby>をはらって <ruby>買<rt>か</rt></ruby>いものを するよ！' },
+            // 23 薬局・ドラッグストア
+            { q: '<ruby>病院<rt>びょういん</rt></ruby>で もらった <ruby>処方箋<rt>しょほうせん</rt></ruby>で お<ruby>薬<rt>くすり</rt></ruby>を もらったり、<ruby>風邪薬<rt>かぜぐすり</rt></ruby>や ティッシュを <ruby>買<rt>か</rt></ruby>ったり できる お<ruby>店<rt>みせ</rt></ruby>は どこかな？', options: ['図書館（としょかん）', '消防署（しょうぼうしょ）', '薬局・ドラッグストア（やっきょく）'], correct: 2, exp: 'せいかい！<ruby>薬局<rt>やっきょく</rt></ruby>・ドラッグストアだよ！<ruby>薬剤師<rt>やくざいし</rt></ruby>さんが お<ruby>薬<rt>くすり</rt></ruby>の せつめいを してくれるよ。' },
+            // 24 ホームセンター
+            { q: '<ruby>工具<rt>こうぐ</rt></ruby>や <ruby>木材<rt>もくざい</rt></ruby>、お<ruby>花<rt>はな</rt></ruby>の <ruby>種<rt>たね</rt></ruby>や <ruby>土<rt>つち</rt></ruby>など、大きな カートで <ruby>買<rt>か</rt></ruby>いものが できる とても <ruby>広<rt>ひろ</rt></ruby>い お<ruby>店<rt>みせ</rt></ruby>は どこかな？', options: ['郵便局（ゆうびんきょく）', 'ホームセンター', '学校（がっこう）'], correct: 1, exp: 'せいかい！ホームセンターだよ！<ruby>大工<rt>だいく</rt></ruby>さんの <ruby>道具<rt>どうぐ</rt></ruby>や お<ruby>庭<rt>にわ</rt></ruby>の ものが <ruby>揃<rt>そろ</rt></ruby>うよ。' },
+            // 25 コンビニ
+            { q: '24<ruby>時間<rt>じかん</rt></ruby> いつでも あいていて、おにぎりや お<ruby>弁当<rt>べんとう</rt></ruby>を <ruby>買<rt>か</rt></ruby>ったり、ATMが つかえる お<ruby>店<rt>みせ</rt></ruby>は どこかな？', options: ['区役所（くやくしょ）', '公園（こうえん）', 'コンビニ（コンビニエンスストア）'], correct: 2, exp: 'せいかい！コンビニだよ！<ruby>荷物<rt>にもつ</rt></ruby>を <ruby>送<rt>おく</rt></ruby>ったり、いろいろな サービスが あるよ。' },
+            // 26 公会堂・スポーツセンター
+            { q: '<ruby>発表会<rt>はっぴょうかい</rt></ruby>や コンサートが 見られる 大きな ホールが あって、いっしょの たてものに スポーツセンターが ある ところも あるのは どこかな？', options: ['消防署（しょうぼうしょ）', '公会堂・スポーツセンター（こうかいどう・すぽーつせんたー）', '郵便局（ゆうびんきょく）'], correct: 1, exp: 'せいかい！<ruby>公会堂<rt>こうかいどう</rt></ruby>だよ！<ruby>横浜市<rt>よこはまし</rt></ruby>の 18の <ruby>区<rt>く</rt></ruby>に それぞれ あって、スポーツセンターが いっしょの ところも あるよ。' }
+        ];
+
+
+        // === 「こんなとき どこへ いく？」場面クイズ（23問から毎回ランダムに QUIZ_COUNT 問が出ます） ===
+        // 先頭の絵文字は、文字を読むのがむずかしい生徒さんへの手がかりです
+        const SCENE_POOL = [
+            { q: '🤒 <ruby>熱<rt>ねつ</rt></ruby>が あって、<ruby>体<rt>からだ</rt></ruby>の <ruby>具合<rt>ぐあい</rt></ruby>が わるい… こんなとき、どこへ いけば いいかな？', options: ['病院（びょういん）', '図書館（としょかん）', '郵便局（ゆうびんきょく）'], correct: 0, exp: 'せいかい！<ruby>病院<rt>びょういん</rt></ruby>だよ！お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>診<rt>み</rt></ruby>てもらおうね。' },
+            { q: '🔥 <ruby>家<rt>いえ</rt></ruby>が <ruby>火事<rt>かじ</rt></ruby>だ！ または <ruby>急<rt>きゅう</rt></ruby>に <ruby>人<rt>ひと</rt></ruby>が たおれた！ こんなとき、どこに でんわ するかな？', options: ['警察署（110ばん）', '児童相談所（189ばん）', '消防署（119ばん）'], correct: 2, exp: 'せいかい！<ruby>消防署<rt>しょうぼうしょ</rt></ruby>だよ！119<ruby>番<rt>ばん</rt></ruby>に でんわすると、<ruby>消防車<rt>しょうぼうしゃ</rt></ruby>や <ruby>救急車<rt>きゅうきゅうしゃ</rt></ruby>が <ruby>来<rt>き</rt></ruby>てくれるよ。' },
+            { q: '👜 <ruby>財布<rt>さいふ</rt></ruby>を <ruby>盗<rt>ぬす</rt></ruby>まれた！ または こわい <ruby>事件<rt>じけん</rt></ruby>に あった！ こんなとき、どこに でんわ するかな？', options: ['消防署（119ばん）', '警察署（110ばん）', '児童相談所（189ばん）'], correct: 1, exp: 'せいかい！<ruby>警察署<rt>けいさつしょ</rt></ruby>だよ！110<ruby>番<rt>ばん</rt></ruby>に でんわすると、<ruby>警察官<rt>けいさつかん</rt></ruby>さんが <ruby>助<rt>たす</rt></ruby>けに きてくれるよ。' },
+            { q: '✉️ <ruby>友達<rt>ともだち</rt></ruby>に <ruby>手紙<rt>てがみ</rt></ruby>を <ruby>出<rt>だ</rt></ruby>したい！ <ruby>荷物<rt>にもつ</rt></ruby>も <ruby>送<rt>おく</rt></ruby>りたい！ こんなとき、どこへ いくかな？', options: ['消防署（しょうぼうしょ）', '郵便局（ゆうびんきょく）', '公園（こうえん）'], correct: 1, exp: 'せいかい！<ruby>郵便局<rt>ゆうびんきょく</rt></ruby>だよ！<ruby>手紙<rt>てがみ</rt></ruby>や <ruby>荷物<rt>にもつ</rt></ruby>を <ruby>届<rt>とど</rt></ruby>けてくれるよ。' },
+            { q: '📚 おもしろい <ruby>本<rt>ほん</rt></ruby>を <ruby>読<rt>よ</rt></ruby>みたい！ <ruby>無料<rt>むりょう</rt></ruby>で <ruby>借<rt>か</rt></ruby>りたい！ こんなとき、どこへ いくかな？', options: ['薬局（やっきょく）', '図書館（としょかん）', '駅（えき）'], correct: 1, exp: 'せいかい！<ruby>図書館<rt>としょかん</rt></ruby>だよ！<ruby>貸出<rt>かしだし</rt></ruby>カードを つくって <ruby>本<rt>ほん</rt></ruby>を <ruby>借<rt>か</rt></ruby>りよう。' },
+            { q: '💼 <ruby>卒業<rt>そつぎょう</rt></ruby>したら <ruby>働<rt>はたら</rt></ruby>きたい！ <ruby>求人<rt>きゅうじん</rt></ruby>を 見て お<ruby>仕事<rt>しごと</rt></ruby>を <ruby>探<rt>さが</rt></ruby>したい！ こんなとき、どこへ いくかな？', options: ['ハローワーク', '博物館（はくぶつかん）', 'コンビニ'], correct: 0, exp: 'せいかい！ハローワークだよ！<ruby>働<rt>はたら</rt></ruby>きたい 人の お<ruby>仕事<rt>しごと</rt></ruby>さがしを おうえん してくれるよ。' },
+            { q: '🤝 じぶんに あう お<ruby>仕事<rt>しごと</rt></ruby>を いっしょに <ruby>探<rt>さが</rt></ruby>して ほしい。 <ruby>面接<rt>めんせつ</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>も したい！ こんなとき、どこへ いくかな？', options: ['障害者就労支援センター（しょうがいしゃしゅうろうしえんせんたー）', '消防署（しょうぼうしょ）', '図書館（としょかん）'], correct: 0, exp: 'せいかい！<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>就労<rt>しゅうろう</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センターだよ！ジョブコーチが <ruby>働<rt>はたら</rt></ruby>く ことを おうえん してくれるよ。' },
+            { q: '🍞 <ruby>卒業<rt>そつぎょう</rt></ruby>して、<ruby>仲間<rt>なかま</rt></ruby>と いっしょに パンを <ruby>作<rt>つく</rt></ruby>ったり <ruby>掃除<rt>そうじ</rt></ruby>を したり して <ruby>働<rt>はたら</rt></ruby>く <ruby>練習<rt>れんしゅう</rt></ruby>を したい！ こんなとき、どこへ いくかな？', options: ['郵便局（ゆうびんきょく）', '駅（えき）', '作業所・就労支援事業所（さぎょうしょ）'], correct: 2, exp: 'せいかい！<ruby>作業所<rt>さぎょうしょ</rt></ruby>だよ！<ruby>自分<rt>じぶん</rt></ruby>に <ruby>合<rt>あ</rt></ruby>った お<ruby>仕事<rt>しごと</rt></ruby>の <ruby>練習<rt>れんしゅう</rt></ruby>が できるよ。' },
+            { q: '🏠 <ruby>引<rt>ひ</rt></ruby>っ<ruby>越<rt>こ</rt></ruby>しの <ruby>手続<rt>てつづ</rt></ruby>きを したい！ マイナンバーカードを つくりたい！ こんなとき、どこへ いくかな？', options: ['図書館（としょかん）', '区役所・市役所（くやくしょ・しやくしょ）', 'ホームセンター'], correct: 1, exp: 'せいかい！<ruby>区役所<rt>くやくしょ</rt></ruby>や <ruby>市役所<rt>しやくしょ</rt></ruby>だよ！まちの <ruby>手続<rt>てつづ</rt></ruby>きを する ところだよ。' },
+            { q: '😞 こころが つかれて、ねむれない… お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>相談<rt>そうだん</rt></ruby>したい。 こんなとき、どこへ いくかな？', options: ['スーパーマーケット', '公園（こうえん）', '病院（精神科）（びょういん せいしんか）'], correct: 2, exp: 'せいかい！<ruby>病院<rt>びょういん</rt></ruby>の <ruby>精神科<rt>せいしんか</rt></ruby>だよ！こころが つかれたときも、お<ruby>医者<rt>いしゃ</rt></ruby>さんに <ruby>相談<rt>そうだん</rt></ruby>して いいんだよ。' },
+            { q: '💊 <ruby>病院<rt>びょういん</rt></ruby>で <ruby>処方箋<rt>しょほうせん</rt></ruby>を もらった！ お<ruby>薬<rt>くすり</rt></ruby>を うけとりたい！ こんなとき、どこへ いくかな？', options: ['薬局・ドラッグストア（やっきょく）', '郵便局（ゆうびんきょく）', '学校（がっこう）'], correct: 0, exp: 'せいかい！<ruby>薬局<rt>やっきょく</rt></ruby>だよ！<ruby>薬剤師<rt>やくざいし</rt></ruby>さんが お<ruby>薬<rt>くすり</rt></ruby>の せつめいを してくれるよ。' },
+            { q: '🥕 <ruby>晩<rt>ばん</rt></ruby>ごはんの <ruby>野菜<rt>やさい</rt></ruby>や お<ruby>肉<rt>にく</rt></ruby>を たくさん <ruby>買<rt>か</rt></ruby>いたい！ こんなとき、どこへ いくかな？', options: ['消防署（しょうぼうしょ）', 'スーパーマーケット', '図書館（としょかん）'], correct: 1, exp: 'せいかい！スーパーマーケットだよ！レジで お<ruby>金<rt>かね</rt></ruby>を はらって <ruby>買<rt>か</rt></ruby>いものを するよ。' },
+            { q: '🌙 <ruby>夜<rt>よる</rt></ruby> おそく、おなかが すいた！ おにぎりを <ruby>買<rt>か</rt></ruby>いたい！ お<ruby>金<rt>かね</rt></ruby>も おろしたい！ こんなとき、どこへ いくかな？', options: ['区役所（くやくしょ）', '図書館（としょかん）', 'コンビニ（コンビニエンスストア）'], correct: 2, exp: 'せいかい！コンビニだよ！24<ruby>時間<rt>じかん</rt></ruby> あいていて、ATMも つかえるよ。' },
+            { q: '🚃 <ruby>電車<rt>でんしゃ</rt></ruby>に のって、<ruby>遠<rt>とお</rt></ruby>くへ でかけたい！ こんなとき、どこへ いくかな？', options: ['駅（えき）', '郵便局（ゆうびんきょく）', '病院（びょういん）'], correct: 0, exp: 'せいかい！<ruby>駅<rt>えき</rt></ruby>だよ！ICカードや <ruby>切符<rt>きっぷ</rt></ruby>を つかって <ruby>電車<rt>でんしゃ</rt></ruby>に のるよ。' },
+            { q: '🔨 <ruby>木<rt>き</rt></ruby>の <ruby>板<rt>いた</rt></ruby>や ネジを <ruby>買<rt>か</rt></ruby>って、<ruby>棚<rt>たな</rt></ruby>を <ruby>作<rt>つく</rt></ruby>りたい！ お<ruby>花<rt>はな</rt></ruby>の <ruby>種<rt>たね</rt></ruby>も ほしい！ こんなとき、どこへ いくかな？', options: ['郵便局（ゆうびんきょく）', '学校（がっこう）', 'ホームセンター'], correct: 2, exp: 'せいかい！ホームセンターだよ！<ruby>道具<rt>どうぐ</rt></ruby>や <ruby>材料<rt>ざいりょう</rt></ruby>、お<ruby>庭<rt>にわ</rt></ruby>の ものが <ruby>揃<rt>そろ</rt></ruby>うよ。' },
+            { q: '⚽ お<ruby>休<rt>やす</rt></ruby>みの <ruby>日<rt>ひ</rt></ruby>に、<ruby>友達<rt>ともだち</rt></ruby>と ブランコや ボールで あそびたい！ こんなとき、どこへ いくかな？', options: ['公園（こうえん）', '消防署（しょうぼうしょ）', '薬局（やっきょく）'], correct: 0, exp: 'せいかい！<ruby>公園<rt>こうえん</rt></ruby>だよ！<ruby>元気<rt>げんき</rt></ruby>に からだを うごかして あそべるよ。' },
+            { q: '🦖 <ruby>恐竜<rt>きょうりゅう</rt></ruby>の <ruby>化石<rt>かせき</rt></ruby>や、すてきな <ruby>絵<rt>え</rt></ruby>を <ruby>見<rt>み</rt></ruby>たい！ こんなとき、どこへ いくかな？', options: ['警察署（けいさつしょ）', '博物館・美術館（はくぶつかん・びじゅつかん）', 'スーパーマーケット'], correct: 1, exp: 'せいかい！<ruby>博物館<rt>はくぶつかん</rt></ruby>や <ruby>美術館<rt>びじゅつかん</rt></ruby>だよ！<ruby>作品<rt>さくひん</rt></ruby>は さわらずに <ruby>静<rt>しず</rt></ruby>かに <ruby>見<rt>み</rt></ruby>ようね。' },
+            { q: '🎒 <ruby>学校<rt>がっこう</rt></ruby>が おわった あと、<ruby>友達<rt>ともだち</rt></ruby>と <ruby>工作<rt>こうさく</rt></ruby>や あそびを して すごしたい！ こんなとき、どこへ いくかな？', options: ['郵便局（ゆうびんきょく）', '駅（えき）', '放課後等デイサービス（ほうかごでいさーびす）'], correct: 2, exp: 'せいかい！<ruby>放課後<rt>ほうかご</rt></ruby><ruby>等<rt>とう</rt></ruby>デイサービスだよ！<ruby>学校<rt>がっこう</rt></ruby>の あとに たのしく <ruby>過<rt>す</rt></ruby>ごせるよ。' },
+            { q: '💬 <ruby>生活<rt>せいかつ</rt></ruby>で <ruby>困<rt>こま</rt></ruby>った ことが あって、<ruby>福祉<rt>ふくし</rt></ruby>の ことを なんでも <ruby>相談<rt>そうだん</rt></ruby>したい！ こんなとき、どこへ いくかな？', options: ['地域活動ホーム（ちいきかつどうほーむ）', 'コンビニ', '公園（こうえん）'], correct: 0, exp: 'せいかい！<ruby>地域<rt>ちいき</rt></ruby><ruby>活動<rt>かつどう</rt></ruby>ホームだよ！この <ruby>中<rt>なか</rt></ruby>に ある <ruby>基幹<rt>きかん</rt></ruby><ruby>相談<rt>そうだん</rt></ruby><ruby>支援<rt>しえん</rt></ruby>センターで、なんでも <ruby>相談<rt>そうだん</rt></ruby>できるよ。' },
+            { q: '🏀 ちかくで みんなと <ruby>体育館<rt>たいいくかん</rt></ruby>で スポーツを したい！ <ruby>集<rt>あつ</rt></ruby>まりにも つかいたい！ こんなとき、どこへ いくかな？', options: ['消防署（しょうぼうしょ）', '薬局（やっきょく）', '地区センター（ちくせんたー）'], correct: 2, exp: 'せいかい！<ruby>地区<rt>ちく</rt></ruby>センターだよ！まちの みんなが <ruby>集<rt>あつ</rt></ruby>まる <ruby>集会所<rt>しゅうかいじょ</rt></ruby>だよ。' },
+            { q: '🗣️ ことばや からだの リハビリを、<ruby>専門<rt>せんもん</rt></ruby>の <ruby>先生<rt>せんせい</rt></ruby>と したい！ こんなとき、どこへ いくかな？', options: ['療育センター（りょういくせんたー）', '郵便局（ゆうびんきょく）', 'スーパーマーケット'], correct: 0, exp: 'せいかい！<ruby>療育<rt>りょういく</rt></ruby>センターだよ！リハビリや <ruby>相談<rt>そうだん</rt></ruby>で <ruby>応援<rt>おうえん</rt></ruby>してくれるよ。' },
+            { q: '📘 18<ruby>歳<rt>さい</rt></ruby>に なった！ <ruby>愛<rt>あい</rt></ruby>の<ruby>手帳<rt>てちょう</rt></ruby>の ことを <ruby>相談<rt>そうだん</rt></ruby>したい！ こんなとき、どこへ いくかな？', options: ['児童相談所（じどうそうだんじょ）', 'コンビニ', '障害者更生相談所（しょうがいしゃこうせいそうだんじょ）'], correct: 2, exp: 'せいかい！<ruby>障害者<rt>しょうがいしゃ</rt></ruby><ruby>更生<rt>こうせい</rt></ruby><ruby>相談所<rt>そうだんじょ</rt></ruby>だよ！18<ruby>歳<rt>さい</rt></ruby><ruby>以上<rt>いじょう</rt></ruby>の 人は ここで <ruby>相談<rt>そうだん</rt></ruby>できるよ。' },
+            { q: '🎤 みんなで <ruby>合唱<rt>がっしょう</rt></ruby>や コンサートを 見たい！ 大きな ホールで <ruby>発表会<rt>はっぴょうかい</rt></ruby>も 見たい！ こんなとき、どこへ いくかな？', options: ['公会堂・スポーツセンター（こうかいどう・すぽーつせんたー）', '薬局（やっきょく）', '駅（えき）'], correct: 0, exp: 'せいかい！<ruby>公会堂<rt>こうかいどう</rt></ruby>だよ！ホールで 発表会や コンサートが ひらかれるよ。' }
+        ];
+
+        let quizQuestions = [];      // 今回のクイズで出す5問
+        let quizOptionOrder = [];    // 今の問題の「えらびかた」の並び順（毎回シャッフル）
+
+        // 配列をランダムに並べかえる（フィッシャー–イェーツ法）
+        function shuffleArray(arr) {
+            const a = arr.slice();
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        let currentModalFacility = null;
+        let currentQuizIdx = 0;
+        let quizScore = 0;
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!synth) synth = new Tone.Synth().toDestination();
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const icon = document.getElementById('sound-icon');
+            icon.className = soundEnabled ? 'fa-solid fa-volume-high text-base' : 'fa-solid fa-volume-xmark text-base';
+        }
+
+        function playSfx(type) {
+            if (!soundEnabled) return;
+            initAudio();
+            if (Tone.context.state !== 'running') Tone.context.resume();
+            try {
+                if (type === 'click') synth.triggerAttackRelease("C5", "32n");
+                else if (type === 'correct') {
+                    synth.triggerAttackRelease("G5", "8n");
+                    setTimeout(() => synth.triggerAttackRelease("C6", "4n"), 150);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease("C4", "8n");
+                    setTimeout(() => synth.triggerAttackRelease("G3", "4n"), 150);
+                } else if (type === 'fanfare') {
+                    synth.triggerAttackRelease("C5", "8n");
+                    setTimeout(() => synth.triggerAttackRelease("E5", "8n"), 150);
+                    setTimeout(() => synth.triggerAttackRelease("G5", "8n"), 300);
+                    setTimeout(() => synth.triggerAttackRelease("C6", "2n"), 450);
+                }
+            } catch(e) { console.log("Audio Error:", e); }
+        }
+
+        function speakCurrentFacility() {
+            if (!currentModalFacility) return;
+            playSfx('click');
+            window.speechSynthesis.cancel();
+            
+            let plainDesc = currentModalFacility.desc.replace(/<ruby>.*?<rt>(.*?)<\/rt><\/ruby>/g, '$1').replace(/<[^>]+>/g, '');
+            let plainTitleSpeech = currentModalFacility.title.replace(/<ruby>.*?<rt>(.*?)<\/rt><\/ruby>/g, '$1').replace(/<[^>]+>/g, '');
+            
+            const utterance = new SpeechSynthesisUtterance(`${plainTitleSpeech}。${plainDesc}`);
+            utterance.lang = 'ja-JP';
+            utterance.rate = 0.9;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // 画面の幅に合わせて、ブロックの列の数を決める（iPad横=6列／iPad縦=5列／せまい画面=3〜4列）
+        function getMapCols() {
+            const w = window.innerWidth;
+            if (w >= 1024) return 6;
+            if (w >= 768) return 5;
+            if (w >= 520) return 4;
+            return 3;
+        }
+        let currentMapCategory = 'all';
+        let currentMapCols = 0;
+
+        function renderMapBuildings(category = 'all') {
+            currentMapCategory = category;
+            const container = document.getElementById('map-buildings-container');
+            container.innerHTML = '';
+            const cols = getMapCols();
+            currentMapCols = cols;
+            container.style.setProperty('--cols', cols);
+
+            const filtered = category === 'all' ? FACILITIES_DATA : FACILITIES_DATA.filter(f => f.category === category);
+
+            // いちばん上の大通り：車が走る
+            const street = document.createElement('div');
+            street.className = 'town-street';
+            const carsHtml = `<span class="street-car" title="パトカー">🚓</span><span class="street-car" title="しょうぼうしゃ">🚒</span><span class="street-car" title="きゅうきゅうしゃ">🚑</span><span class="street-car" title="ゆうびんしゃ">🚐</span><span class="street-car" title="バス">🚌</span>`;
+            street.innerHTML = `<div class="street-track"><div class="street-half">${carsHtml}</div><div class="street-half">${carsHtml}</div></div>`;
+            container.appendChild(street);
+
+            // ブロックの数は、列の数でちょうど割り切れるようにする（あまりは小さな風景のブロック）
+            const total = Math.ceil(filtered.length / cols) * cols;
+            const scenes = [
+                '<div class="scene scene-pond"><div class="pond"></div><span class="e" style="left:38%;top:40%">🦆</span><span class="e" style="left:6%;top:6%">🌳</span><span class="e" style="right:8%;bottom:6%">🌷</span></div>',
+                '<div class="scene scene-field"><span class="e" style="left:10%;top:6%">🌻</span><span class="e" style="left:52%;top:30%">🥕</span><span class="e" style="left:12%;top:58%">🌾</span><span class="e" style="right:8%;bottom:8%">🧑‍🌾</span></div>',
+                '<div class="scene scene-street"><span class="e" style="left:8%;top:8%">🌼</span><span class="e" style="left:52%;top:10%">📮</span><span class="e" style="left:10%;bottom:8%">🌳</span><span class="e" style="right:10%;bottom:10%">🌲</span></div>',
+                '<div class="scene scene-pond" style="background:#c9ead2"><span class="e" style="left:30%;top:28%">⛲</span><span class="e" style="left:6%;top:6%">🌷</span><span class="e" style="right:8%;bottom:8%">🌳</span></div>',
+                '<div class="scene scene-street"><span class="e" style="left:8%;top:10%">🏡</span><span class="e" style="left:50%;top:30%">🏘️</span><span class="e" style="left:10%;bottom:8%">🌳</span></div>',
+                '<div class="scene scene-street"><span class="e" style="left:6%;top:8%">🌲</span><span class="e" style="left:48%;top:26%">🌳</span><span class="e" style="left:14%;bottom:6%">🌲</span></div>'
+            ];
+            let sigCount = 0;
+            for (let i = 0; i < total; i++) {
+                const r = Math.floor(i / cols), c = i % cols;
+                const lastcol = (c === cols - 1), lastrow = (i >= total - cols);
+                const blk = document.createElement('div');
+                blk.className = 'blk' + (lastcol ? ' lastcol' : '') + (lastrow ? ' lastrow' : '');
+                if (i < filtered.length) {
+                    const fac = filtered[i];
+                    const btn = document.createElement('button');
+                    btn.className = `kids-card absolute inset-[5px] flex flex-col items-center justify-center p-1 md:p-2 rounded-xl md:rounded-2xl bg-gradient-to-tr ${fac.bgGradient} btn-pop group border-2 border-white/20`;
+                    btn.dataset.fac = fac.id;
+                    btn.onclick = () => openDetailModal(fac.id);
+                    btn.innerHTML = `
+                        <div class="blk-icon text-3xl md:text-5xl mb-0.5 md:mb-1.5 drop-shadow-lg group-hover:scale-110 transition-transform">${fac.icon}</div>
+                        <div class="blk-title text-[13px] md:text-sm font-black text-white text-center leading-tight drop-shadow-md px-0.5">${fac.mapTitle || fac.title}</div>
+                        <span class="visited-badge">✓</span>
+                    `;
+                    blk.appendChild(btn);
+                } else {
+                    blk.innerHTML = scenes[(i - filtered.length) % scenes.length];
+                }
+                // 交差点（このブロックの右下）：2つに1つに「信号＋横断歩道」。信号は3つに1つを横向きにする
+                if (!lastcol && !lastrow && (r + c) % 2 === 0) {
+                    const horiz = (sigCount++ % 3 === 2);
+                    const lamps = horiz ? '<i class="sg"></i><i class="sy"></i><i class="sr"></i>'    // 横向き：青・黄・赤
+                                        : '<i class="sr"></i><i class="sy"></i><i class="sg"></i>';   // たて向き：赤・黄・青
+                    blk.insertAdjacentHTML('beforeend',
+                        `<div class="xwalk xwalk-v"></div><div class="xwalk xwalk-h"></div>` +
+                        `<div class="signal${horiz ? ' h' : ''}" style="--sd:-${(r * 5 + c * 3) % 14}s">${lamps}</div>`);
+                }
+                container.appendChild(blk);
+            }
+            updateVisitedMarks();
+        }
+
+        // ---- 見た施設の記録（このページを開いているあいだだけ。「さいしょから」で消せる） ----
+        const visitedIds = new Set();
+        function updateVisitedMarks() {
+            document.querySelectorAll('[data-fac]').forEach(el => el.classList.toggle('is-visited', visitedIds.has(el.dataset.fac)));
+            const text = document.getElementById('visited-text');
+            if (!text) return;
+            const total = FACILITIES_DATA.length, n = visitedIds.size;
+            text.innerHTML = (n >= total)
+                ? 'ぜんぶ <ruby>見<rt>み</rt></ruby>たよ！🎉'
+                : `<ruby>見<rt>み</rt></ruby>た <ruby>施設<rt>しせつ</rt></ruby>： ${n} / ${total}`;
+        }
+        function markVisited(id) { visitedIds.add(id); updateVisitedMarks(); }
+        function resetVisited() { playSfx('click'); visitedIds.clear(); updateVisitedMarks(); }
+
+        // iPadを回したときなど、列の数が変わるときだけ描き直す
+        let mapResizeTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(mapResizeTimer);
+            mapResizeTimer = setTimeout(() => {
+                if (getMapCols() !== currentMapCols) renderMapBuildings(currentMapCategory);
+            }, 150);
+        });
+
+        function renderFacilityList() {
+            const container = document.getElementById('facility-grid-container');
+            container.innerHTML = '';
+            // 一覧はカテゴリ別に並べる（同じカテゴリの中は、データの順番のまま）
+            const CATEGORY_ORDER = ['safety', 'life', 'move', 'learn', 'work', 'buy'];   // 安全→くらし→のりもの→まなぶ→はたらく→買いもの
+            const rank = f => { const k = CATEGORY_ORDER.indexOf(f.category); return k < 0 ? 99 : k; };
+            const sortedList = FACILITIES_DATA.map((f, i) => ({ f, i }))
+                .sort((a, b) => (rank(a.f) - rank(b.f)) || (a.i - b.i))
+                .map(x => x.f);
+            sortedList.forEach(fac => {
+                const card = document.createElement('button');
+                card.className = `kids-card relative p-2 md:p-3 rounded-2xl border-2 border-white/10 hover:border-amber-400 bg-gradient-to-tr ${fac.bgGradient} text-left flex items-center gap-2.5 md:gap-3 btn-pop w-full`;
+                card.dataset.fac = fac.id;
+                card.onclick = () => openDetailModal(fac.id);
+                card.innerHTML = `
+                    <div class="w-10 h-10 md:w-12 md:h-12 rounded-xl bg-white/20 flex items-center justify-center text-2xl md:text-3xl shadow-inner flex-shrink-0">${fac.icon}</div>
+                    <div>
+                        <div class="text-[13px] md:text-[13px] text-amber-300 font-black mb-0.5">${fac.catLabel}</div>
+                        <div class="text-[15px] md:text-lg font-black text-white leading-tight">${fac.title}</div>
+                    </div>
+                    <span class="visited-badge in-list">✓</span>
+                `;
+                container.appendChild(card);
+            });
+            updateVisitedMarks();
+        }
+
+        function switchView(view) {
+            playSfx('click');
+            const mapSection = document.getElementById('view-map'), listSection = document.getElementById('view-list');
+            const mapBtnD = document.getElementById('nav-map-btn-desktop'), listBtnD = document.getElementById('nav-list-btn-desktop');
+            const mapBtnM = document.getElementById('nav-map-btn-mobile'), listBtnM = document.getElementById('nav-list-btn-mobile');
+
+            if (view === 'map') {
+                mapSection.classList.remove('hidden'); listSection.classList.add('hidden');
+                if(mapBtnD) { mapBtnD.className = 'kids-card px-3 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm md:text-base btn-pop flex items-center gap-1.5'; listBtnD.className = 'kids-card px-3 py-2 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700 font-black text-sm md:text-base btn-pop flex items-center gap-1.5'; }
+                if(mapBtnM) { mapBtnM.className = 'mobile-nav-btn active-nav flex flex-col items-center gap-1 p-2 w-1/4 text-amber-400 transition-colors'; listBtnM.className = 'mobile-nav-btn flex flex-col items-center gap-1 p-2 w-1/4 text-slate-400 hover:text-slate-200 transition-colors'; }
+            } else {
+                mapSection.classList.add('hidden'); listSection.classList.remove('hidden');
+                if(mapBtnD) { mapBtnD.className = 'kids-card px-3 py-2 rounded-2xl bg-slate-800 text-slate-200 hover:bg-slate-700 font-black text-sm md:text-base btn-pop flex items-center gap-1.5'; listBtnD.className = 'kids-card px-3 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm md:text-base btn-pop flex items-center gap-1.5'; }
+                if(mapBtnM) { mapBtnM.className = 'mobile-nav-btn flex flex-col items-center gap-1 p-2 w-1/4 text-slate-400 hover:text-slate-200 transition-colors'; listBtnM.className = 'mobile-nav-btn active-nav flex flex-col items-center gap-1 p-2 w-1/4 text-amber-400 transition-colors'; }
+            }
+        }
+
+        function drawMuseumSymbolCanvas(containerId) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '<canvas id="museumCanvas" width="64" height="64" class="w-full h-full"></canvas>';
+            const ctx = document.getElementById('museumCanvas').getContext('2d');
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4; ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
+            ctx.beginPath(); ctx.moveTo(32, 12); ctx.lineTo(12, 26); ctx.lineTo(52, 26); ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(10, 26); ctx.lineTo(54, 26); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(16, 26); ctx.lineTo(16, 52); ctx.moveTo(27, 26); ctx.lineTo(27, 52); ctx.moveTo(37, 26); ctx.lineTo(37, 52); ctx.moveTo(48, 26); ctx.lineTo(48, 52); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(10, 52); ctx.lineTo(54, 52); ctx.stroke();
+        }
+
+        // 施設の写真を表示する。指定の名前で見つからないときは、拡張子のちがい（.jpeg／.JPG／.png など）や
+        // 文字コードのちがいを順番にためして、それでも無ければ写真の枠ごと消す（こわれた画像マークを出さない）
+        let modalImageToken = 0;
+        function setModalImage(path) {
+            const img = document.getElementById('modal-image');
+            const box = document.getElementById('modal-image-container');
+            const token = ++modalImageToken;
+            if (!path) { img.removeAttribute('src'); box.classList.add('hidden'); return; }
+            const exts = ['.jpg', '.jpeg', '.JPG', '.JPEG', '.png', '.PNG', '.webp'];
+            const plain = decodeURI(path).replace(/\.[A-Za-z0-9]+$/, '');
+            const bases = [...new Set([plain, plain.normalize('NFC'), plain.normalize('NFD')])];
+            const candidates = [path];
+            bases.forEach(b => exts.forEach(e => { const c = encodeURI(b + e); if (!candidates.includes(c)) candidates.push(c); }));
+            let n = 0;
+            img.onload = () => { if (token === modalImageToken) box.classList.remove('hidden'); };
+            img.onerror = () => {
+                if (token !== modalImageToken) return;
+                n++;
+                if (n < candidates.length) { img.src = candidates[n]; } else { box.classList.add('hidden'); }
+            };
+            box.classList.remove('hidden');
+            img.src = candidates[0];
+        }
+
+        // お店のロゴのタイルを作る（画像が読み込めないときは、名前だけのタイルにする）
+        function buildShopsHtml(list) {
+            return list.map(sh => {
+                const plain = sh.n.replace(/<rt>[^<]*<\/rt>/g, '').replace(/<[^>]+>/g, '');
+                return `<div class="shop-tile">
+                    <div class="shop-logo"><img src="./logos/${sh.f}.png" alt="${plain}" loading="lazy" onerror="this.closest('.shop-tile').classList.add('nologo');this.remove()"></div>
+                    <div class="shop-name">${sh.n}</div>
+                </div>`;
+            }).join('');
+        }
+
+        // 地図記号を「マーク＋なまえ」の並びにする
+        function buildMapSymbolsHtml(list) {
+            return list.map(sym => `
+                <div class="flex items-center gap-3 p-2 rounded-xl bg-amber-900/40">
+                    <div class="w-12 h-12 md:w-14 md:h-14 bg-white rounded-xl flex items-center justify-center text-slate-900 p-1 md:p-1.5 flex-shrink-0 shadow-inner overflow-hidden">${sym.svg}</div>
+                    <div>
+                        <div class="text-base md:text-lg font-black text-white">${sym.label}</div>
+                        <div class="text-[13px] md:text-sm text-amber-100 font-bold">${sym.note}</div>
+                    </div>
+                </div>`).join('');
+        }
+
+        function openDetailModal(facilityId) {
+            playSfx('click');
+            const fac = FACILITIES_DATA.find(f => f.id === facilityId);
+            if (!fac) return;
+            currentModalFacility = fac;
+            markVisited(fac.id);
+
+            document.getElementById('modal-icon').innerHTML = fac.icon;
+            document.getElementById('modal-icon-bg').className = `w-12 h-12 md:w-16 md:h-16 rounded-2xl flex items-center justify-center text-2xl md:text-4xl shadow-lg border-2 border-white/30 flex-shrink-0 bg-gradient-to-tr ${fac.bgGradient}`;
+            document.getElementById('modal-category').innerHTML = fac.catLabel;
+            document.getElementById('modal-title').innerHTML = fac.title;
+            document.getElementById('modal-subtitle').innerHTML = fac.subtitle;
+            document.getElementById('modal-desc').innerHTML = fac.desc;
+            document.getElementById('modal-workers').innerHTML = fac.workers;
+            document.getElementById('modal-tools').innerHTML = fac.tools;
+            document.getElementById('modal-trivia').innerHTML = fac.trivia;
+            const shopsBox = document.getElementById('modal-shops-box');
+            if (fac.shops) {
+                document.getElementById('modal-shops-list').innerHTML = buildShopsHtml(fac.shops);
+                // 見出しは、施設ごとに変えられる（shopsTitle が無ければ「横浜市南部の おもな お店」）
+                document.getElementById('modal-shops-title').innerHTML = fac.shopsTitle
+                    || '<ruby>横浜市<rt>よこはまし</rt></ruby><ruby>南部<rt>なんぶ</rt></ruby>の おもな お<ruby>店<rt>みせ</rt></ruby>';
+                shopsBox.classList.remove('hidden');
+            } else { shopsBox.classList.add('hidden'); }
+            const exBox = document.getElementById('modal-examples-box');
+            if (fac.examples) { document.getElementById('modal-examples').innerHTML = fac.examples; exBox.classList.remove('hidden'); }
+            else { exBox.classList.add('hidden'); }
+
+            const imgContainer = document.getElementById('modal-image-container');
+            const imgElement = document.getElementById('modal-image');
+            setModalImage(fac.image);
+
+            const mapSymbolBox = document.getElementById('modal-map-symbol-box');
+            if (fac.mapSymbolType === 'canvas-museum') {
+                mapSymbolBox.classList.remove('hidden'); drawMuseumSymbolCanvas('modal-map-symbol-icon');
+            } else if (fac.mapSymbol) {
+                mapSymbolBox.classList.remove('hidden'); document.getElementById('modal-map-symbol-icon').innerHTML = fac.mapSymbol;
+            } else mapSymbolBox.classList.add('hidden');
+
+            // 地図記号が2つ以上あるとき（区役所・市役所など）
+            const symbolsBox = document.getElementById('modal-map-symbols-box');
+            if (fac.mapSymbols) {
+                document.getElementById('modal-map-symbols-list').innerHTML = buildMapSymbolsHtml(fac.mapSymbols);
+                symbolsBox.classList.remove('hidden');
+            } else { symbolsBox.classList.add('hidden'); }
+
+            const phoneBox = document.getElementById('modal-phone-box');
+            if (fac.phone) {
+                phoneBox.classList.remove('hidden');
+                document.getElementById('modal-phone-number').innerText = fac.phone;
+                document.getElementById('modal-phone-note').innerHTML = fac.phoneNote;
+            } else phoneBox.classList.add('hidden');
+
+            document.getElementById('detail-modal').classList.remove('hidden');
+            // 前に見た施設のスクロール位置を引きずらないよう、いつも一番上から表示する
+            const modalScroll = document.getElementById('modal-scroll');
+            modalScroll.scrollTop = 0;
+            requestAnimationFrame(() => { modalScroll.scrollTop = 0; });
+        }
+
+        function closeDetailModal() {
+            playSfx('click');
+            window.speechSynthesis.cancel();
+            document.getElementById('detail-modal').classList.add('hidden');
+        }
+
+        let currentQuizMode = 'facility';
+
+        // クイズを開く：まず「どちらのクイズ？」の選択画面を出す
+        function openQuizModal() {
+            playSfx('click');
+            document.getElementById('quiz-modal').classList.remove('hidden');
+            showQuizMenu();
+        }
+
+        function closeQuizModal() {
+            playSfx('click'); document.getElementById('quiz-modal').classList.add('hidden');
+        }
+
+        function showQuizMenu() {
+            document.getElementById('quiz-menu').classList.remove('hidden');
+            document.getElementById('quiz-content').classList.add('hidden');
+            document.getElementById('quiz-footer').classList.add('hidden');
+            document.getElementById('quiz-subtitle').innerHTML = 'すきな クイズを えらんでね！';
+        }
+
+        // mode: 'facility'（しせつクイズ） / 'scene'（こんなとき どこへ いく？）
+        function startQuiz(mode) {
+            playSfx('click');
+            currentQuizMode = mode;
+            currentQuizIdx = 0; quizScore = 0;
+            const pool = (mode === 'scene') ? SCENE_POOL : QUIZ_POOL;
+            quizQuestions = shuffleArray(pool).slice(0, QUIZ_COUNT);
+            document.getElementById('quiz-menu').classList.add('hidden');
+            document.getElementById('quiz-content').classList.remove('hidden');
+            document.getElementById('quiz-footer').classList.remove('hidden');
+            document.getElementById('quiz-end-btns').classList.add('hidden');
+            document.getElementById('quiz-subtitle').innerHTML = (mode === 'scene')
+                ? '<ruby>困<rt>こま</rt></ruby>ったとき、どこへ いけば いいかな？'
+                : '<ruby>施設<rt>しせつ</rt></ruby>の <ruby>役割<rt>やくわり</rt></ruby>、どれくらい 覚えたかな？';
+            loadQuizQuestion();
+        }
+
+        function loadQuizQuestion() {
+            const qData = quizQuestions[currentQuizIdx];
+            document.getElementById('quiz-num').innerText = `だい ${currentQuizIdx + 1} もん / ぜん ${quizQuestions.length} もん`;
+            document.getElementById('quiz-score').innerText = `てんすう: ${quizScore}てん`;
+            document.getElementById('quiz-question').innerHTML = qData.q;
+            document.getElementById('quiz-feedback').classList.add('hidden');
+            document.getElementById('quiz-next-btn').classList.add('hidden');
+            const optionsBox = document.getElementById('quiz-options'); optionsBox.innerHTML = '';
+
+            // 選択肢の並び順をシャッフル（正解の位置を毎回かえる）
+            quizOptionOrder = shuffleArray(qData.options.map((_, i) => i));
+            quizOptionOrder.forEach((origIdx, idx) => {
+                const opt = qData.options[origIdx];
+                const btn = document.createElement('button');
+                btn.className = 'p-3.5 rounded-xl md:rounded-2xl bg-slate-800 border-2 border-slate-700 hover:border-amber-400 text-white font-black text-base md:text-lg transition text-left flex items-center justify-between btn-pop';
+                btn.onclick = () => checkQuizAnswer(idx, btn);
+                btn.innerHTML = `<span>${opt}</span><i class="fa-solid fa-circle-question text-amber-400 flex-shrink-0 ml-2"></i>`;
+                optionsBox.appendChild(btn);
+            });
+        }
+
+        // えらびかたのボタンを「みどり（せいかい）」「あか（ちがう）」の色にする
+        function markQuizButton(btn, isRight) {
+            btn.style.borderColor = isRight ? '#34d399' : '#fb7185';
+            btn.style.backgroundColor = isRight ? '#064e3b' : '#4c0519';
+            const icon = btn.querySelector('i');
+            if (icon) {
+                icon.className = isRight
+                    ? 'fa-solid fa-circle-check text-emerald-400 flex-shrink-0 ml-2'
+                    : 'fa-solid fa-circle-xmark text-rose-400 flex-shrink-0 ml-2';
+            }
+        }
+
+        function checkQuizAnswer(selectedIdx, clickedBtn) {
+            const qData = quizQuestions[currentQuizIdx], feedback = document.getElementById('quiz-feedback');
+            const buttons = document.querySelectorAll('#quiz-options button');
+            buttons.forEach(b => b.disabled = true);
+            feedback.classList.remove('hidden');
+            const isCorrect = (quizOptionOrder[selectedIdx] === qData.correct);
+
+            if (isCorrect) {
+                playSfx('correct'); quizScore += 20;
+                markQuizButton(clickedBtn, true);
+                feedback.className = 'p-2.5 md:p-3 rounded-2xl bg-emerald-950/90 border-2 border-emerald-400 text-emerald-100 flex items-start space-x-2 md:space-x-3';
+                document.getElementById('quiz-feedback-icon').className = 'fa-solid fa-face-laugh-beam text-emerald-300 text-xl md:text-2xl mt-0.5';
+                document.getElementById('quiz-feedback-title').innerText = 'だいせいかい！ すごいね！';
+                confetti({ particleCount: 40, spread: 60, origin: { y: 0.7 } });
+            } else {
+                playSfx('wrong');
+                markQuizButton(clickedBtn, false);
+                // まちがえたとき：せいかいの えらびかたを みどりで しめす
+                markQuizButton(buttons[quizOptionOrder.indexOf(qData.correct)], true);
+                feedback.className = 'p-2.5 md:p-3 rounded-2xl bg-rose-950/90 border-2 border-rose-400 text-rose-100 flex items-start space-x-2 md:space-x-3';
+                document.getElementById('quiz-feedback-icon').className = 'fa-solid fa-face-sad-tear text-rose-300 text-xl md:text-2xl mt-0.5';
+                document.getElementById('quiz-feedback-title').innerText = 'ざんねん！ もういちど おぼえよう！';
+            }
+            // まちがえたときは「せいかい！」を「せいかいは、」に言いかえて表示する
+            document.getElementById('quiz-feedback-text').innerHTML = isCorrect ? qData.exp : qData.exp.replace(/^せいかい！/, 'せいかいは、');
+            document.getElementById('quiz-score').innerText = `てんすう: ${quizScore}てん`;
+            document.getElementById('quiz-next-btn').classList.remove('hidden');
+        }
+
+        function nextQuizQuestion() {
+            currentQuizIdx++;
+            if (currentQuizIdx < quizQuestions.length) {
+                playSfx('click'); loadQuizQuestion();
+            } else {
+                playSfx('fanfare');
+                document.getElementById('quiz-question').innerText = `クイズ しゅうりょう！ あなたは ${quizScore} てんで「まちの はかせ」になりました！🎉`;
+                document.getElementById('quiz-options').innerHTML = '';
+                document.getElementById('quiz-feedback').classList.add('hidden');
+                document.getElementById('quiz-next-btn').classList.add('hidden');
+                // 「もういちど」「べつのクイズ」ボタンを出す
+                document.getElementById('quiz-end-btns').classList.remove('hidden');
+                confetti({ particleCount: 150, spread: 120, origin: { y: 0.5 } });
+            }
+        }
+
+        function updateGradeOptions() {
+            const dept = document.getElementById('report-school-dept').value, gradeSelect = document.getElementById('report-school-grade');
+            const currentVal = gradeSelect.value;
+            gradeSelect.innerHTML = '<option value="">学年 ▼</option>';
+            let maxGrade = (dept === '小学部') ? 6 : (dept === '中学部' || dept === '高等部') ? 3 : 0;
+            for (let i = 1; i <= maxGrade; i++) {
+                const opt = document.createElement('option'); opt.value = `${i}年`; opt.innerText = `${i}年`;
+                gradeSelect.appendChild(opt);
+            }
+            if (currentVal && Array.from(gradeSelect.options).some(o => o.value === currentVal)) gradeSelect.value = currentVal;
+        }
+
+        function openReportModal() { playSfx('click'); document.getElementById('report-modal').classList.remove('hidden'); }
+        function closeReportModal() { playSfx('click'); document.getElementById('report-modal').classList.add('hidden'); }
+        function addTextTo(inputId, text) {
+            playSfx('click');
+            const el = document.getElementById(inputId);
+            if (el) el.value = el.value ? el.value + ((inputId === 'report-point2') ? '、' : ' ') + text : text;
+        }
+        function clearText(inputId) { playSfx('click'); const el = document.getElementById(inputId); if (el) el.value = ''; }
+
+        function addFacilityToReport() {
+            if (!currentModalFacility) return;
+            playSfx('correct');
+            closeDetailModal(); openReportModal();
+            const select = document.getElementById('report-facility-select');
+            if (select) select.value = currentModalFacility.id;
+            ['report-point1', 'report-point2', 'report-point3', 'report-point4'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            confetti({ particleCount: 30, spread: 50, origin: { y: 0.6 } });
+        }
+
+        function printReportSheet() {
+            playSfx('fanfare');
+            const dept = document.getElementById('report-school-dept').value, grade = document.getElementById('report-school-grade').value;
+            const cls = document.getElementById('report-school-class').value, name = document.getElementById('report-student-name').value;
+            const fullName = (dept || grade || cls || name) ? [dept, grade, cls, name].filter(Boolean).join(' ') : '＿＿＿＿＿＿＿＿';
+            const facId = document.getElementById('report-facility-select').value;
+            
+            document.getElementById('print-student-name').innerText = fullName;
+            const today = new Date(); document.getElementById('print-date').innerText = `${today.getFullYear()}年 ${today.getMonth() + 1}月 ${today.getDate()}日`;
+            document.getElementById('print-facility-name').innerText = facId ? FACILITIES_DATA.find(f => f.id === facId).plainTitle : '＿＿＿＿＿＿＿＿';
+            
+            ['point1', 'point2', 'point3', 'point4'].forEach(p => {
+                document.getElementById(`print-${p}-text`).innerText = document.getElementById(`report-${p}`).value || '（未入力）';
+            });
+            setTimeout(() => window.print(), 300);
+        }
+
+        window.onload = () => {
+            renderMapBuildings('all'); renderFacilityList();
+            const select = document.getElementById('report-facility-select');
+            if(select) {
+                select.innerHTML = '<option value="">▼ えらんでね</option>';
+                FACILITIES_DATA.forEach(fac => select.innerHTML += `<option value="${fac.id}">${fac.plainTitle}</option>`);
+            }
+            if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+        };
+    </script>
+</body>
+</html>
